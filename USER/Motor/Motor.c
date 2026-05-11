@@ -5,8 +5,8 @@
 
 #include "Motor.h"
 #include "RS485.h"
-#include "cmd.h"
 #include "cmsis_os2.h"
+#include "tcp_client_cmd.h"
 
 osEventFlagsId_t MotorCtrl_Event;
 
@@ -106,6 +106,16 @@ uint32_t OS_MessageQueueClear(osMessageQueueId_t queue_id, void *buf, uint32_t b
     }
 
     return count;
+}
+
+void MotorCtrl_UP(void)
+{
+    osEventFlagsSet(MotorCtrl_Event, Motor_UP);
+}
+
+void MotorCtrl_DOWN(void)
+{
+    osEventFlagsSet(MotorCtrl_Event, Motor_DOWN);
 }
 
 void MotorCtrl_Task(void *argument)

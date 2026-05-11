@@ -37,6 +37,7 @@
 #include "rtc.h"
 #include "stm32f4xx_hal.h"
 #include "string.h"
+#include "tcp_client.h"
 #include "tcp_server.h"
 #include "udp_app.h"
 
@@ -118,13 +119,21 @@ const osThreadAttr_t MotorData_Task_attributes = {
 };
 extern void MotorData_Task(void *argument);
 
-osThreadId_t TCP_TaskHandle;
-const osThreadAttr_t TCP_Task_attributes = {
-    .name = "TCP_Task",
-    .stack_size = 512 * 4,
+osThreadId_t Net_TaskHandle;
+const osThreadAttr_t Net_Task_attributes = {
+    .name = "Net_Task",
+    .stack_size = 256 * 4,
     .priority = (osPriority_t)osPriorityRealtime4,
 };
-extern void TCP_Manager_Task(void *argument);
+extern void TcpMgr_Task(void *argument);
+
+osThreadId_t TCPClient_TaskHandle;
+const osThreadAttr_t TCPClient_Task_attributes = {
+    .name = "TCPClient_Task",
+    .stack_size = 256 * 4,
+    .priority = (osPriority_t)osPriorityRealtime4,
+};
+extern void TCP_Client_Task(void *argument);
 
 osThreadId_t Udp_TaskHandle;
 const osThreadAttr_t Udp_Task_attributes = {
@@ -141,6 +150,14 @@ const osThreadAttr_t TcpParse_Task_attributes = {
     .priority = (osPriority_t)osPriorityRealtime5,
 };
 extern void TcpParse_Task(void *argument);
+
+osThreadId_t ClientParse_TaskHandle;
+const osThreadAttr_t ClientParse_Task_attributes = {
+    .name = "ClientParse_Task",
+    .stack_size = 512 * 4,
+    .priority = (osPriority_t)osPriorityRealtime5,
+};
+extern void ClientParse_Task(void *argument);
 
 osThreadId_t Iap_TaskHandle;
 const osThreadAttr_t IapTask_attributes = {
@@ -243,13 +260,18 @@ void StartDefaultTask(void *argument)
     MX_LWIP_Init();
     /* USER CODE BEGIN StartDefaultTask */
     TCP_Server_Init();
-    TCP_TaskHandle = osThreadNew(TCP_Manager_Task, NULL, &TCP_Task_attributes);
-    configASSERT(TCP_TaskHandle != NULL);
+    Net_TaskHandle = osThreadNew(TcpMgr_Task, NULL, &Net_Task_attributes);
+    configASSERT(Net_TaskHandle != NULL);
+    TCP_Client_init();
+    TCPClient_TaskHandle = osThreadNew(TCP_Client_Task, NULL, &TCPClient_Task_attributes);
+    configASSERT(TCPClient_TaskHandle != NULL);
     UDP_Init();
     Udp_TaskHandle = osThreadNew(UDP_Manager_Task, NULL, &Udp_Task_attributes);
     configASSERT(Udp_TaskHandle != NULL);
     TcpParse_TaskHandle = osThreadNew(TcpParse_Task, NULL, &TcpParse_Task_attributes);
     configASSERT(TcpParse_TaskHandle != NULL);
+    ClientParse_TaskHandle = osThreadNew(ClientParse_Task, NULL, &ClientParse_Task_attributes);
+    configASSERT(ClientParse_TaskHandle != NULL);
     Iap_TaskHandle = osThreadNew(Iap_Task, NULL, &IapTask_attributes);
     configASSERT(Iap_TaskHandle != NULL);
     /* Infinite loop */

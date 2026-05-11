@@ -6,7 +6,7 @@
 #include "iap.h"
 #include "udp_app.h"
 #include "config_info.h"
-#include "tcp_server.h"
+#include "net_manager.h"
 
 #define FLAG_FORCE_UPDATE      (uint32_t)(0x0000DEADU)
 #define FIRMWARE_MAX_FRAME_NUM (768U)
@@ -35,5 +35,5 @@ typedef struct {
 typedef void (*iap_cmd_handler_fn_t)(udp_peer_t *, iap_frame_t *);
 extern const iap_cmd_handler_fn_t g_iap_cmd_table[];
 
-void Git_info_To_mainAPP(NET_Parameter_t *param_tmp);
-void Git_mianAPP_To_info(NET_Parameter_t *param);
+void Git_info_To_mainAPP(AIO_Parameter_t *param_tmp);
+void Git_mianAPP_To_info(AIO_Parameter_t *param);

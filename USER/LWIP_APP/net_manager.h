@@ -2,25 +2,28 @@
 #define NET_MANAGER_H
 
 #include "cmsis_os2.h"
+#include "main.h"
 
-/* 事件位 */
-#define NET_EVT_RX        (1U << 0)
-#define NET_EVT_CLOSE     (1U << 1)
-#define NET_EVT_LINK_UP   (1U << 2)
-#define NET_EVT_LINK_DOWN (1U << 3)
+/* ================= 事件定义 ================= */
 
-typedef enum {
-    NET_STATE_LINK_DOWN = 0,
-    NET_STATE_WAIT_ACCEPT,
-    NET_STATE_CONNECTED,
-} net_state_t;
+/* 链路事件 */
+#define NET_EVT_LINK_UP   (1U << 0)
+#define NET_EVT_LINK_DOWN (1U << 1)
 
-extern osEventFlagsId_t g_netEvent;
-extern net_state_t g_netState;
+/* 配置更新（服务器下发） */
+#define NET_EVT_CFG_UPDATED (1U << 2)
 
-void TCP_Manager_Task(void *argument);
+/* 数据接收事件（区分通道） */
+#define NET_EVT_SERVER_RX           (1U << 3)
+#define NET_EVT_CLIENT_RX           (1U << 4)
 
-/* TCP_Server 回调 */
-void NetMgr_OnConnected(void);
+#define NET_EVT_SERVER_CONNECTED    (1U << 5)
+#define NET_EVT_SERVER_DISCONNECTED (1U << 6)
+
+#define NET_EVT_CLIENT_CONNECTED    (1U << 7)
+#define NET_EVT_CLIENT_DISCONNECTED (1U << 8)
+
+void PowerOnIpSet(void);
+void PowerOnDevSet(void);
 
 #endif

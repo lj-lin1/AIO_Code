@@ -1,7 +1,7 @@
 #include "rs485.h"
 #include "Motor.h"
 #include "RingBuffer.h"
-#include "cmd.h"
+#include "tcp_server_cmd.h"
 #include <string.h>
 
 /* ================= 全局缓冲区 ================= */

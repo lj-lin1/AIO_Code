@@ -34,7 +34,7 @@
 /* USER CODE BEGIN Includes */
 #include "display.h"
 #include "flash.h"
-#include "tcp_server.h"
+#include "net_manager.h"
 #include "w25qxx.h"
 
 /* USER CODE END Includes */
@@ -72,7 +72,8 @@ void MX_FREERTOS_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+AIO_Parameter_t AIO_Parameter = {0};
+AIO_Device_t AIO_Device = {0};
 /* USER CODE END 0 */
 
 /**
@@ -121,6 +122,7 @@ int main(void)
     W25Q256_Init(&hspi1);
     HAL_TIM_Base_Start_IT(&htim2);
     PowerOnIpSet();
+    PowerOnDevSet();
     /* USER CODE END 2 */
 
     /* Init scheduler */
@@ -205,7 +207,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     /* USER CODE BEGIN Callback 0 */
     if (htim == &htim3)
     {
-        send_hub75_buff();
+        // send_hub75_buff();
     }
     if (htim->Instance == TIM4)
     {

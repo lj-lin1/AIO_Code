@@ -47,12 +47,64 @@ typedef uint8_t u8;
 
 /* Exported constants --------------------------------------------------------*/
 /* USER CODE BEGIN EC */
-#define W25QXXIPADDR 32 * 1024 * 1024 - 4096
+#define W25QXXIPADDR   32 * 1024 * 1024 - 4096 * 2 // W25QXX IPµØÖ·
+#define W25QXXDEVICE   32 * 1024 * 1024 - 4096     // W25QXX Éè±¸²ÎÊıµØÖ·
+
+#define AIO_DEVICE_NUM 5 // Éè±¸ÊıÁ¿
+
+enum {
+    E4 = 0, // µç¶¯À¸¸Ë»ú
+    E6 = 1, // ĞÅÏ¢ÏÔÊ¾ÆÁ
+    E7 = 2, // Í¨ĞĞĞÅºÅµÆ
+    E8 = 3, // ±¨¾¯Æ÷
+    F4 = 4, // ÓïÒô²¥±¨
+};
 /* USER CODE END EC */
 
 /* Exported macro ------------------------------------------------------------*/
 /* USER CODE BEGIN EM */
+typedef struct __attribute__((packed)) {
+    uint8_t LaneHex[5];           // ³µµÀHEX ±àÂë
+    uint8_t Certificationinfo[8]; // Éè±¸ÑéÖ¤ĞÅÏ¢
+    uint8_t Reserved1[2];         // ±£Áô
+    uint8_t ServerIP1[4];         // Íâ³¡¿ØÖÆ·şÎñ¶ËIP(TCP)
+    uint8_t ServerPort1[2];       // Íâ³¡¿ØÖÆ·şÎñ¶Ë¶Ë¿Ú(TCP)
+    uint8_t ServerIP2[4];         // ÏµÍ³Éı¼¶·şÎñ¶ËIP(UDP)
+    uint8_t ServerPort2[2];       // ÏµÍ³Éı¼¶·şÎñ¶Ë¶Ë¿Ú(UDP)
+    uint8_t ServerIP3[4];         // ±£Áô
+    uint8_t ServerPort3[2];       // ±£Áô
+    uint8_t MQTTIp[4];            // MQTT·şÎñIPµØÖ·
+    uint8_t MQTTPort[2];          // MQTT·şÎñ¶Ë¿Ú
+    uint8_t MQTTUser[10];         // MQTTÓÃ»§Ãû
+    uint8_t MQTTPass[10];         // MQTTÃÜÂë
+    uint8_t MQTTQos;              // MQTT Qos(Ô¤Áô)
+    uint8_t NtpIp[4];             // ¶ÔÊ±·şÎñÆ÷IP
+    uint8_t AIOIp[4];             // Éè±¸IP
+    uint8_t AIOPort[2];           // Éè±¸¶Ë¿Ú
+    uint8_t AIOGateway[4];        // Éè±¸Íø¹Ø
+    uint8_t AIOMask[4];           // Éè±¸×ÓÍøÑÚÂë
+    uint8_t Reserved2[2];         // ±£Áô
+} AIO_Parameter_t;
 
+typedef union {
+    uint8_t Data[11];
+    uint8_t FiterTime; // ¹ıÂËÊ±¼ä
+    uint8_t FontLine;  // ÉèÖÃÏÔÊ¾ĞĞÊı£º01H~06H£¬00H-×ÔÊÊÓ¦
+} UserData_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t DeviceType;  // Éè±¸ÀàĞÍ
+    uint8_t DeviceIndex; // Éè±¸ĞòºÅ
+    UserData_t UserData; // ÓÃ»§Êı¾İ
+} device_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t DevNum; // Éè±¸ÊıÁ¿
+    device_t Dev[AIO_DEVICE_NUM];
+} AIO_Device_t;
+
+extern AIO_Parameter_t AIO_Parameter;
+extern AIO_Device_t AIO_Device;
 /* USER CODE END EM */
 
 /* Exported functions prototypes ---------------------------------------------*/
@@ -186,7 +238,7 @@ void Error_Handler(void);
 #define BITBAND(addr, bitnum)  ((addr & 0xF0000000) + 0x2000000 + ((addr & 0xFFFFF) << 5) + (bitnum << 2))
 #define MEM_ADDR(addr)         *((volatile unsigned long *)(addr))
 #define BIT_ADDR(addr, bitnum) MEM_ADDR(BITBAND(addr, bitnum))
-// IOå£åœ°å€æ˜ å°„
+// IO¿ÚµØÖ·Ó³Éä
 #define GPIOA_ODR_Addr (GPIOA_BASE + 20) // 0x40020014
 #define GPIOB_ODR_Addr (GPIOB_BASE + 20) // 0x40020414
 #define GPIOC_ODR_Addr (GPIOC_BASE + 20) // 0x40020814
@@ -207,34 +259,34 @@ void Error_Handler(void);
 #define GPIOH_IDR_Addr (GPIOH_BASE + 16) // 0x40021C10
 #define GPIOI_IDR_Addr (GPIOI_BASE + 16) // 0x40022010
 
-// IOå£æ“ä½œ,åªå¯¹å•ä¸€çš„IOå£!
-// ç¡®ä¿nçš„å€¼å°äº16!
-#define PAout(n) BIT_ADDR(GPIOA_ODR_Addr, n) // è¾“å‡º
-#define PAin(n)  BIT_ADDR(GPIOA_IDR_Addr, n) // è¾“å…¥
+// IO¿Ú²Ù×÷,Ö»¶Ôµ¥Ò»µÄIO¿Ú!
+// È·±£nµÄÖµĞ¡ÓÚ16!
+#define PAout(n) BIT_ADDR(GPIOA_ODR_Addr, n) // Êä³ö
+#define PAin(n)  BIT_ADDR(GPIOA_IDR_Addr, n) // ÊäÈë
 
-#define PBout(n) BIT_ADDR(GPIOB_ODR_Addr, n) // è¾“å‡º
-#define PBin(n)  BIT_ADDR(GPIOB_IDR_Addr, n) // è¾“å…¥
+#define PBout(n) BIT_ADDR(GPIOB_ODR_Addr, n) // Êä³ö
+#define PBin(n)  BIT_ADDR(GPIOB_IDR_Addr, n) // ÊäÈë
 
-#define PCout(n) BIT_ADDR(GPIOC_ODR_Addr, n) // è¾“å‡º
-#define PCin(n)  BIT_ADDR(GPIOC_IDR_Addr, n) // è¾“å…¥
+#define PCout(n) BIT_ADDR(GPIOC_ODR_Addr, n) // Êä³ö
+#define PCin(n)  BIT_ADDR(GPIOC_IDR_Addr, n) // ÊäÈë
 
-#define PDout(n) BIT_ADDR(GPIOD_ODR_Addr, n) // è¾“å‡º
-#define PDin(n)  BIT_ADDR(GPIOD_IDR_Addr, n) // è¾“å…¥
+#define PDout(n) BIT_ADDR(GPIOD_ODR_Addr, n) // Êä³ö
+#define PDin(n)  BIT_ADDR(GPIOD_IDR_Addr, n) // ÊäÈë
 
-#define PEout(n) BIT_ADDR(GPIOE_ODR_Addr, n) // è¾“å‡º
-#define PEin(n)  BIT_ADDR(GPIOE_IDR_Addr, n) // è¾“å…¥
+#define PEout(n) BIT_ADDR(GPIOE_ODR_Addr, n) // Êä³ö
+#define PEin(n)  BIT_ADDR(GPIOE_IDR_Addr, n) // ÊäÈë
 
-#define PFout(n) BIT_ADDR(GPIOF_ODR_Addr, n) // è¾“å‡º
-#define PFin(n)  BIT_ADDR(GPIOF_IDR_Addr, n) // è¾“å…¥
+#define PFout(n) BIT_ADDR(GPIOF_ODR_Addr, n) // Êä³ö
+#define PFin(n)  BIT_ADDR(GPIOF_IDR_Addr, n) // ÊäÈë
 
-#define PGout(n) BIT_ADDR(GPIOG_ODR_Addr, n) // è¾“å‡º
-#define PGin(n)  BIT_ADDR(GPIOG_IDR_Addr, n) // è¾“å…¥
+#define PGout(n) BIT_ADDR(GPIOG_ODR_Addr, n) // Êä³ö
+#define PGin(n)  BIT_ADDR(GPIOG_IDR_Addr, n) // ÊäÈë
 
-#define PHout(n) BIT_ADDR(GPIOH_ODR_Addr, n) // è¾“å‡º
-#define PHin(n)  BIT_ADDR(GPIOH_IDR_Addr, n) // è¾“å…¥
+#define PHout(n) BIT_ADDR(GPIOH_ODR_Addr, n) // Êä³ö
+#define PHin(n)  BIT_ADDR(GPIOH_IDR_Addr, n) // ÊäÈë
 
-#define PIout(n) BIT_ADDR(GPIOI_ODR_Addr, n) // è¾“å‡º
-#define PIin(n)  BIT_ADDR(GPIOI_IDR_Addr, n) // è¾“å…¥
+#define PIout(n) BIT_ADDR(GPIOI_ODR_Addr, n) // Êä³ö
+#define PIin(n)  BIT_ADDR(GPIOI_IDR_Addr, n) // ÊäÈë
 
 /* USER CODE END Private defines */
 

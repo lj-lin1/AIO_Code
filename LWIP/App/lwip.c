@@ -32,7 +32,9 @@
 #include "FreeRTOS.h"
 #include "cmsis_os2.h"
 #include "net_manager.h"
+#include "tcp_client.h"
 #include "tcp_server.h"
+
 /* USER CODE END 0 */
 /* Private function prototypes -----------------------------------------------*/
 static void ethernet_link_status_updated(struct netif *netif);
@@ -81,9 +83,9 @@ void MX_LWIP_Init(void)
 
     /* USER CODE BEGIN IP_ADDRESSES */
     HAL_Delay(1000);
-    memcpy(IP_ADDRESS, net_param.IP, sizeof(ipaddr.addr));
-    memcpy(NETMASK_ADDRESS, net_param.NETMASK, sizeof(netmask.addr));
-    memcpy(GATEWAY_ADDRESS, net_param.WG, sizeof(gw.addr));
+    memcpy(IP_ADDRESS, AIO_Parameter.AIOIp, sizeof(ipaddr.addr));
+    memcpy(NETMASK_ADDRESS, AIO_Parameter.AIOMask, sizeof(netmask.addr));
+    memcpy(GATEWAY_ADDRESS, AIO_Parameter.AIOGateway, sizeof(gw.addr));
     /* USER CODE END IP_ADDRESSES */
 
     /* Initialize the LwIP stack with RTOS */
@@ -137,13 +139,15 @@ static void ethernet_link_status_updated(struct netif *netif)
     if (netif_is_up(netif))
     {
         /* USER CODE BEGIN 5 */
-        osEventFlagsSet(g_netEvent, NET_EVT_LINK_UP);
+        osEventFlagsSet(g_clientEvent, NET_EVT_LINK_UP);
+        osEventFlagsSet(g_serverEvent, NET_EVT_LINK_UP);
         /* USER CODE END 5 */
     }
     else /* netif is down */
     {
         /* USER CODE BEGIN 6 */
-        osEventFlagsSet(g_netEvent, NET_EVT_LINK_DOWN);
+        osEventFlagsSet(g_clientEvent, NET_EVT_LINK_DOWN);
+        osEventFlagsSet(g_serverEvent, NET_EVT_LINK_DOWN);
         /* USER CODE END 6 */
     }
 }

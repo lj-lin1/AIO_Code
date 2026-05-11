@@ -26,3 +26,6 @@ extern osMessageQueueId_t MotorData_Queue;
 
 uint32_t OS_MessageQueueClear(osMessageQueueId_t queue_id, void *buf, uint32_t buf_size);
 uint8_t MOGetStatus(void);
+
+void MotorCtrl_UP(void);
+void MotorCtrl_DOWN(void);

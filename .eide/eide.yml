@@ -44,7 +44,6 @@ virtualFolder:
             - path: USER/RS485_232/RS485.c
             - path: USER/RS485_232/RS232.c
             - path: USER/RS485_232/USART_Callback.c
-            - path: USER/CMD/cmd.c
             - path: USER/FLASH/flash.c
             - path: USER/Voice/voice.c
             - path: USER/W25QXX/w25qxx.c
@@ -54,6 +53,9 @@ virtualFolder:
             - path: Core/Src/crc.c
             - path: Core/Src/rtc.c
             - path: USER/Motor/Motor.c
+            - path: USER/LWIP_APP/tcp_client.c
+            - path: USER/CMD/tcp_client_cmd.c
+            - path: USER/CMD/tcp_server_cmd.c
           folders: []
     - name: Drivers
       files: []

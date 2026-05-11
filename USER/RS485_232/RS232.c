@@ -1,5 +1,5 @@
 #include "rs232.h"
-#include "cmd.h"
+#include "tcp_server_cmd.h"
 #include <string.h>
 
 /* ================= 外部 UART 句柄 ================= */

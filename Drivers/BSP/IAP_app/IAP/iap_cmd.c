@@ -215,14 +215,15 @@ static void cmd_Restart_07(udp_peer_t *peer, iap_frame_t *IAP_Data)
  *
  * @note 适用于38333024控制卡-储存器:w25q256
  */
-void Git_info_To_mainAPP(NET_Parameter_t *param_tmp)
+void Git_info_To_mainAPP(AIO_Parameter_t *param_tmp)
 {
     SysInfo_t config_info = *((SysInfo_t *)ADDR_CONFIG_SECTOR);
 
-    memcpy(param_tmp->IP, config_info.net_cfg.ip, 4);
-    memcpy(param_tmp->NETMASK, config_info.net_cfg.mask, 4);
-    memcpy(param_tmp->WG, config_info.net_cfg.gw, 4);
-    param_tmp->PORT = config_info.net_cfg.port & 0xFFFF;
+    memcpy(param_tmp->AIOIp, config_info.net_cfg.ip, 4);
+    memcpy(param_tmp->AIOMask, config_info.net_cfg.mask, 4);
+    memcpy(param_tmp->AIOGateway, config_info.net_cfg.gw, 4);
+    param_tmp->AIOPort[0] = (config_info.net_cfg.port >> 8) & 0xFF;
+    param_tmp->AIOPort[1] = config_info.net_cfg.port & 0xFF;
 }
 
 /**
@@ -231,14 +232,14 @@ void Git_info_To_mainAPP(NET_Parameter_t *param_tmp)
  * @note 用于mainapp协议修改系统IP信息时，将修改后的信息写入config_info
  */
 
-void Git_mianAPP_To_info(NET_Parameter_t *param)
+void Git_mianAPP_To_info(AIO_Parameter_t *param)
 {
     SysInfo_t config_info = *((SysInfo_t *)ADDR_CONFIG_SECTOR);
 
-    memcpy(config_info.net_cfg.ip, param->IP, 4);
-    memcpy(config_info.net_cfg.mask, param->NETMASK, 4);
-    memcpy(config_info.net_cfg.gw, param->WG, 4);
-    config_info.net_cfg.port = param->PORT & 0xFFFF;
+    memcpy(config_info.net_cfg.ip, param->AIOIp, 4);
+    memcpy(config_info.net_cfg.mask, param->AIOMask, 4);
+    memcpy(config_info.net_cfg.gw, param->AIOGateway, 4);
+    config_info.net_cfg.port = ((param->AIOPort[0] << 8) | param->AIOPort[1]) & 0xFFFF;
 
     Edit_Config_Info(&config_info);
 }
