@@ -104,7 +104,7 @@ typedef struct __attribute__((packed)) {
 /* 设备控制指令 */
 typedef struct __attribute__((packed)) {
     uint8_t cmd;                  // 命令
-    uint32_t uinxtime;            // 时间戳
+    uint64_t uinxtime;            // 时间戳
     uint8_t LaneHex[5];           // 车道编号
     uint8_t CertificationInfo[8]; // 认证信息
     uint8_t Reserved[2];          // 保留
@@ -114,7 +114,7 @@ typedef struct __attribute__((packed)) {
 
 typedef struct __attribute__((packed)) {
     uint8_t cmd;                  // 命令
-    uint32_t uinxtime;            // 时间戳
+    uint64_t uinxtime;            // 时间戳
     uint8_t LaneHex[5];           // 车道编号
     uint8_t CertificationInfo[8]; // 认证信息
     uint8_t Reserved[2];          // 保留

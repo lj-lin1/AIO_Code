@@ -22,6 +22,7 @@
 #include "flash.h"
 #include "iap_cmd.h"
 #include "render.h"
+#include "rtc.h"
 #include "string.h"
 #include "tcp_client.h"
 #include "tcp_server.h"
@@ -46,7 +47,7 @@ static uint8_t GetSeq(void)
 
 static void SetSeq(uint8_t seq)
 {
-    SEQ = seq;
+    seq = SEQ;
 }
 
 #define CRC_POLYNOM 0x8408
@@ -105,6 +106,8 @@ static void Cmd_00H_Test(uint8_t *inbuf, uint16_t len)
 static void Cmd_0AH_Handler(uint8_t *inbuf, uint16_t len)
 {
     Cmd_0AH_t *data = (Cmd_0AH_t *)inbuf;
+
+    RTC_SetUnixTime(ntohl(data->uinxtime));
 
     Cmd_A0H_t send_data = {0};
     send_data.cmd = 0xA0;

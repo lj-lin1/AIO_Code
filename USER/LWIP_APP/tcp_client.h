@@ -8,21 +8,19 @@ extern osEventFlagsId_t g_clientEvent;
 
 extern RingBuffer clientRecvBuf;
 
-/* ================= ½Ó¿Ú ================= */
-/* ³õÊ¼»¯ */
+/* ================= ï¿½Ó¿ï¿½ ================= */
+/* ï¿½ï¿½Ê¼ï¿½ï¿½ */
 void TCP_Client_init(void);
 
-/* ÈÎÎñ */
+/* ï¿½ï¿½ï¿½ï¿½ */
 void TCP_Client_Task(void *argument);
 
-/* ¿ØÖÆ½Ó¿Ú£¨ÓÃÓÚclientÊı¾İ¸Ä±ä£© */
+/* ï¿½ï¿½ï¿½Æ½Ó¿Ú£ï¿½ï¿½ï¿½ï¿½ï¿½clientï¿½ï¿½ï¿½İ¸Ä±ä£© */
 void TCP_Client_RequestReconfig(void);
 
 /**
- * @brief ÉèÖÃ·şÎñÆ÷ĞÅÏ¢£¨ÅäÖÃÄ£¿éµ÷ÓÃ£©
+ * @brief ï¿½ï¿½ï¿½Ã·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ï¢ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ä£ï¿½ï¿½ï¿½ï¿½Ã£ï¿½
  */
 void TCP_Client_SetServer(uint8_t ip1, uint8_t ip2, uint8_t ip3, uint8_t ip4, uint16_t port);
 
 bool TCP_Client_Send(const uint8_t *buf, uint16_t len);
-
-void TCP_Client_Task(void *argument);

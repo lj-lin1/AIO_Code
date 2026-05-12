@@ -129,6 +129,12 @@ extern "C" {
 #define LWIP_SUPPORT_CUSTOM_PBUF  1
 #define MEM_SANITY_CHECK          1
 #define TCP_QUEUE_OOSEQ           0
+
+/* netconn API */
+#define LWIP_NETCONN              1
+#define LWIP_SO_RCVTIMEO          1
+#define MEMP_NUM_NETCONN          8
+#define TCP_SYNMAXRTX             4
 /* USER CODE END 1 */
 
 #ifdef __cplusplus

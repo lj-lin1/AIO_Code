@@ -31,12 +31,14 @@ enum
 static uint8_t SEQ = 0x00;
 static uint8_t GetSeq(void)
 {
-    return SEQ;
+    if (SEQ > 0x09)
+        SEQ = 0x01;
+    return SEQ++ * 16;
 }
 
 static void SetSeq(uint8_t seq)
 {
-    SEQ = seq;
+    seq = SEQ;
 }
 
 #define CRC_POLYNOM 0x8408
@@ -86,7 +88,7 @@ static void C_Cmd_Send(uint8_t *buf, uint16_t len)
 osThreadId_t Cmd_0CH_TaskHandle;
 const osThreadAttr_t Cmd_0CH_Task_attributes = {
     .name = "Cmd_0CH_TasksTask",
-    .stack_size = 128 * 4,
+    .stack_size = 256 * 4,
     .priority = (osPriority_t)osPriorityRealtime7,
 };
 
@@ -113,28 +115,38 @@ void Cmd_0CH_Task(void *argument)
         {
             memset(&send_f, 0, sizeof(Cmd_0CH_t));
             send_f.cmd = 0x0C;
-            send_f.uinxtime = RTC_GetUnixTime();
+            send_f.uinxtime = htonl(RTC_GetUnixTime());
             memcpy(send_f.LaneHex, AIO_Parameter.LaneHex, sizeof(send_f.LaneHex));
             memcpy(send_f.CertificationInfo, AIO_Parameter.Certificationinfo, sizeof(send_f.CertificationInfo));
-            send_f.RunningTime = osKernelGetTickCount() / 1000;
+            send_f.RunningTime = htonl((HAL_GetTick() / 1000) & 0xFFFFFFFF);
             send_f.RunningStatus = 0x00; // 0x00 正常 0x01 异常
             send_f.ConnectStatus = 0x00; // 0x00 正常 0x01 异常
             send_f.DeviceNum = AIO_DEVICE_NUM;
 
             send_f.Dev[E4].devtype = AIO_Device.Dev[E4].DeviceType;
             send_f.Dev[E4].devindex = AIO_Device.Dev[E4].DeviceIndex;
+            send_f.Dev[E4].devstatus = 0x00;
+            send_f.Dev[E4].devnowstatus = 0x00;
 
             send_f.Dev[E6].devtype = AIO_Device.Dev[E6].DeviceType;
             send_f.Dev[E6].devindex = AIO_Device.Dev[E6].DeviceIndex;
+            send_f.Dev[E6].devstatus = 0x00;
+            send_f.Dev[E6].devnowstatus = 0x00;
 
             send_f.Dev[E7].devtype = AIO_Device.Dev[E7].DeviceType;
             send_f.Dev[E7].devindex = AIO_Device.Dev[E7].DeviceIndex;
+            send_f.Dev[E7].devstatus = 0x00;
+            send_f.Dev[E7].devnowstatus = 0x00;
 
             send_f.Dev[E8].devtype = AIO_Device.Dev[E8].DeviceType;
             send_f.Dev[E8].devindex = AIO_Device.Dev[E8].DeviceIndex;
+            send_f.Dev[E8].devstatus = 0x00;
+            send_f.Dev[E8].devnowstatus = 0x00;
 
             send_f.Dev[F4].devtype = AIO_Device.Dev[F4].DeviceType;
             send_f.Dev[F4].devindex = AIO_Device.Dev[F4].DeviceIndex;
+            send_f.Dev[F4].devstatus = 0x00;
+            send_f.Dev[F4].devnowstatus = 0x00;
 
             C_Cmd_Send((uint8_t *)&send_f, sizeof(Cmd_0CH_t));
 
@@ -157,7 +169,7 @@ void Cmd_0CH_Task(void *argument)
 osThreadId_t Cmd_0EH_TaskHandle;
 const osThreadAttr_t Cmd_0EH_Task_attributes = {
     .name = "Cmd_0EH_TasksTask",
-    .stack_size = 128 * 4,
+    .stack_size = 256 * 4,
     .priority = (osPriority_t)osPriorityRealtime7,
 };
 
@@ -184,7 +196,7 @@ void Cmd_0EH_Task(void *argument)
         {
             memset(&send_f, 0, sizeof(Cmd_0EH_t));
             send_f.cmd = 0x0E;
-            send_f.uinxtime = RTC_GetUnixTime();
+            send_f.uinxtime = htonl(RTC_GetUnixTime());
             memcpy(send_f.LaneHex, AIO_Parameter.LaneHex, sizeof(send_f.LaneHex));
             memcpy(send_f.CertificationInfo, AIO_Parameter.Certificationinfo, sizeof(send_f.CertificationInfo));
             send_f.DeviceNum = AIO_DEVICE_NUM;
@@ -467,14 +479,14 @@ static void _F4H_01H_Handle(uint8_t *inbuf, uint16_t len)
 
 static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
 {
-    Cmd_B1H_t *data = (Cmd_B1H_t *)inbuf;
+    Cmd_1BH_t *data = (Cmd_1BH_t *)inbuf;
 
     static uint8_t temp_f[256] = {0};
     memset(&temp_f, 0, sizeof(temp_f));
     Cmd_B1H_t *send_f = (Cmd_B1H_t *)temp_f;
 
     send_f->cmd = 0xB1;
-    send_f->uinxtime = RTC_GetUnixTime();
+    send_f->uinxtime = __builtin_bswap64(RTC_GetUnixTimeMs());
     memcpy(send_f->LaneHex, AIO_Parameter.LaneHex, sizeof(send_f->LaneHex));
     memcpy(send_f->CertificationInfo, AIO_Parameter.Certificationinfo, sizeof(send_f->CertificationInfo));
     send_f->DeviceNum = data->DeviceNum;
@@ -483,10 +495,10 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
     uint16_t index_f = 0;
     for (uint8_t i = 0; i < data->DeviceNum; i++)
     {
-        switch (data->Ctrl[index])
+        switch (data->Ctrl[index + 2])
         {
-        case E4: { // 栏杆机
-            if (data->Ctrl[index + 5] == 0x01)
+        case 0xE4: { // 栏杆机
+            if (data->Ctrl[index + 4] == 0x01)
             {
                 _E4_10H_t *temp_f = (_E4_10H_t *)&send_f->Ctrl[index_f];
                 temp_f->len = sizeof(_E4_10H_t);
@@ -502,15 +514,15 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->uinxtime2 = RTC_GetUnixTime();
                 index_f += sizeof(_E4_10H_t);
             }
-            else if (data->Ctrl[index + 5] == 0x02)
+            else if (data->Ctrl[index + 4] == 0x02)
             {
                 _E4H_20H_Handle(&data->Ctrl[index], sizeof(_E4_20H_t));
                 index += sizeof(_E4_20H_t);
             }
         }
         break;
-        case E6: { // 信息显示屏
-            if (data->Ctrl[index + 5] == 0x01)
+        case 0XE6: { // 信息显示屏
+            if (data->Ctrl[index + 4] == 0x01)
             {
                 _E6_10H_t *temp_f = (_E6_10H_t *)&send_f->Ctrl[index_f];
                 temp_f->len = sizeof(_E6_10H_t);
@@ -526,7 +538,7 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 _E6H_01H_Handle(&data->Ctrl[index], sizeof(_E6_01H_t) + ntohs(temp.len));
                 index += sizeof(_E6_01H_t) + ntohs(temp.len);
             }
-            else if (data->Ctrl[index + 5] == 0x02)
+            else if (data->Ctrl[index + 4] == 0x02)
             {
                 _E6_20H_t *temp_f = (_E6_20H_t *)&send_f->Ctrl[index_f];
                 temp_f->len = sizeof(_E6_20H_t);
@@ -541,8 +553,8 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
             }
         }
         break;
-        case E7: { // 通行信号灯
-            if (data->Ctrl[index + 5] == 0x01)
+        case 0XE7: { // 通行信号灯
+            if (data->Ctrl[index + 4] == 0x01)
             {
                 _E7_10H_t *temp_f = (_E7_10H_t *)&send_f->Ctrl[index_f];
                 temp_f->len = sizeof(_E7_10H_t);
@@ -557,8 +569,8 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
             }
         }
         break;
-        case E8: { // 报警器
-            if (data->Ctrl[index + 5] == 0x01)
+        case 0XE8: { // 报警器
+            if (data->Ctrl[index + 4] == 0x01)
             {
                 _E8_10H_t *temp_f = (_E8_10H_t *)&send_f->Ctrl[index_f];
                 temp_f->len = sizeof(_E8_10H_t);
@@ -573,8 +585,8 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
             }
         }
         break;
-        case F4: { // 语音播报
-            if (data->Ctrl[index + 5] == 0x01)
+        case 0XF4: { // 语音播报
+            if (data->Ctrl[index + 4] == 0x01)
             {
                 _F4_10H_t *temp_f = (_F4_10H_t *)&send_f->Ctrl[index_f];
                 temp_f->len = sizeof(_F4_10H_t);

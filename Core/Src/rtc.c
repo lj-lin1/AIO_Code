@@ -238,4 +238,38 @@ uint32_t RTC_GetUnixTime(void)
                             sTime.Minutes,
                             sTime.Seconds);
 }
+
+uint64_t RTC_GetUnixTimeMs(void)
+{
+    RTC_TimeTypeDef sTime;
+    RTC_DateTypeDef sDate;
+
+    uint32_t tick1, tick2;
+    uint32_t ms;
+
+    uint32_t unix_sec;
+
+    do
+    {
+        tick1 = HAL_GetTick();
+
+        HAL_RTC_GetTime(&hrtc, &sTime, RTC_FORMAT_BIN);
+        HAL_RTC_GetDate(&hrtc, &sDate, RTC_FORMAT_BIN);
+
+        tick2 = HAL_GetTick();
+
+    } while (tick2 != tick1);
+
+    ms = tick1 % 1000;
+
+    unix_sec = DateTime_To_Unix(
+        sDate.Year + 2000,
+        sDate.Month,
+        sDate.Date,
+        sTime.Hours,
+        sTime.Minutes,
+        sTime.Seconds);
+
+    return ((uint64_t)unix_sec * 1000ULL) + ms;
+}
 /* USER CODE END 1 */

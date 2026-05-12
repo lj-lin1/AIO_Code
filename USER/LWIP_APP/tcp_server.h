@@ -1,14 +1,14 @@
 #ifndef TCP_SERVER_H
 #define TCP_SERVER_H
 
-#include "lwip/tcp.h"
+#include "lwip/api.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include "cmsis_os2.h"
 
 typedef struct
 {
-    struct tcp_pcb *pcb;
+    struct netconn *conn;
     uint32_t last_rx_time;
     uint32_t last_tx_time;
     bool connected;
@@ -16,12 +16,12 @@ typedef struct
 
 extern osEventFlagsId_t g_serverEvent;
 
-/* TCP Server 接口 */
+/* TCP Server interface */
 void TCP_Server_Init(void);
 void TCP_Server_DeInit(void);
 bool Tcp_Ser_Send(const uint8_t *buf, uint16_t len);
 
-/* 当前会话（只读） */
+/* Current session, single connection */
 extern tcp_session_t *g_session;
 
 void TcpMgr_Task(void *argument);

@@ -43,6 +43,7 @@ void MX_RTC_Init(void);
 /* USER CODE BEGIN Prototypes */
 void RTC_SetUnixTime(uint32_t timestamp);
 uint32_t RTC_GetUnixTime(void);
+uint64_t RTC_GetUnixTimeMs(void);
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus
