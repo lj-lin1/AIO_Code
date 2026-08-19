@@ -7,20 +7,9 @@
 extern UART_HandleTypeDef huart3;
 extern UART_HandleTypeDef huart6;
 
-/* ================= 端口描述结构 ================= */
-
-typedef struct
-{
-    UART_HandleTypeDef *huart;
-    uint8_t rx_dma_buf[RS232_RX_DMA_LEN];
-    uint8_t frame_buf[RS232_RX_DMA_LEN];
-    QueueHandle_t rx_queue;
-    SemaphoreHandle_t tx_sem;
-} RS232_Handle_t;
-
 /* ================= 所有 RS232 端口 ================= */
 
-static RS232_Handle_t rs232_ports[RS232_PORT_NUM] =
+RS232_Handle_t rs232_ports[RS232_PORT_NUM] =
     {
         [RS232_PORT_USART3] = {.huart = &huart3},
         [RS232_PORT_USART6] = {.huart = &huart6},

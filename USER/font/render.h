@@ -31,7 +31,7 @@
 
 // 字号定义
 typedef enum {
-    font_14,
+    font_14 = 0,
     font_16,
     font_20,
     font_24,
@@ -49,7 +49,7 @@ typedef enum {
 
 // 字型定义
 typedef enum {
-    font_st,
+    font_st = 0,
     font_fs,
     font_kt,
     font_ht,
@@ -57,7 +57,7 @@ typedef enum {
 
 // 颜色定义
 typedef enum {
-    black,
+    black = 0,
     red,
     green,
     yellow,
@@ -78,5 +78,8 @@ void RenderChar(const uint8_t *p_text, uint16_t *x, uint16_t *y, FontSize_t font
 uint8_t auto_font_size(uint16_t len, uint8_t size);
 uint16_t auto_line(uint8_t line, uint8_t font_size);
 uint16_t set_align(uint16_t len, uint8_t font_size, uint8_t align);
+
+// 全屏自适应
+FontSize_t AutoFontSelect(const uint8_t *text, uint16_t len);
 
 #endif // DRIVERS_BSP_DISPLAY_RENDER_H

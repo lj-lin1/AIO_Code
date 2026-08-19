@@ -76,46 +76,30 @@ void Disp_Fill(DispColor_t color, uint32_t start_y)
     {
         switch (fontSize)
         {
-        case font_14: {
-            for (uint32_t i = row_offset; i < font14 * SCREEN_PIXEL_ROW; i++)
-            {
+        case font_14:
+            for (uint32_t i = row_offset; i < font14 * SCREEN_PIXEL_ROW + row_offset; i++)
                 pixel_map[i] = color;
-            }
-        }
-        case font_16: {
-            for (uint32_t i = row_offset; i < font16 * SCREEN_PIXEL_ROW; i++)
-            {
+            break;
+        case font_16:
+            for (uint32_t i = row_offset; i < font16 * SCREEN_PIXEL_ROW + row_offset; i++)
                 pixel_map[i] = color;
-            }
-        }
-        break;
-        case font_20: {
-            for (uint32_t i = row_offset; i < font20 * SCREEN_PIXEL_ROW; i++)
-            {
+            break;
+        case font_20:
+            for (uint32_t i = row_offset; i < font20 * SCREEN_PIXEL_ROW + row_offset; i++)
                 pixel_map[i] = color;
-            }
-        }
-        break;
-        case font_24: {
-            for (uint32_t i = row_offset; i < font24 * SCREEN_PIXEL_ROW; i++)
-            {
+            break;
+        case font_24:
+            for (uint32_t i = row_offset; i < font24 * SCREEN_PIXEL_ROW + row_offset; i++)
                 pixel_map[i] = color;
-            }
-        }
-        break;
-        case font_32: {
-            for (uint32_t i = row_offset; i < font32 * SCREEN_PIXEL_ROW; i++)
-            {
+            break;
+        case font_32:
+            for (uint32_t i = row_offset; i < font32 * SCREEN_PIXEL_ROW + row_offset; i++)
                 pixel_map[i] = color;
-            }
-        }
-        default: {
+            break;
+        default:
             for (uint32_t i = 0; i < DISRAM_SIZE; i++)
-            {
                 pixel_map[i] = color;
-            }
-        }
-        break;
+            break;
         }
     }
     osThreadFlagsSet(Display_TaskHandle, 0x01);
@@ -394,4 +378,146 @@ uint16_t set_align(uint16_t len, uint8_t font_size, uint8_t align)
     }
 
     return x;
+}
+
+// 全屏自适应字体
+typedef struct
+{
+    uint16_t width;  // 最大行宽
+    uint16_t height; // 总高度
+    uint16_t lines;  // 行数
+} TextSize_t;
+
+static uint16_t GetFontHeight(FontSize_t font)
+{
+    switch (font)
+    {
+    case font_14:
+        return 14;
+    case font_16:
+        return 16;
+    case font_20:
+        return 20;
+    case font_24:
+        return 24;
+    case font_32:
+        return 32;
+    default:
+        return 16;
+    }
+}
+
+static uint16_t GetCharWidth(uint8_t ch, FontSize_t font)
+{
+    uint16_t height = 0;
+    height = GetFontHeight(font);
+
+    /*
+     * GBK中文
+     */
+    if (ch >= 0x80)
+    {
+        return height;
+    }
+
+    /*
+     * ASCII
+     */
+    return height / 2;
+}
+
+TextSize_t MeasureString(const uint8_t *p_text, uint16_t text_len, FontSize_t font, bool line_break)
+{
+    TextSize_t ret = {0};
+    uint16_t font_h = 0;
+    uint16_t cur_x = 0; // 当前行宽度
+    uint16_t max_x = 0; // 最大行宽度
+    uint16_t lines = 1;
+
+    font_h = GetFontHeight(font);
+
+    for (uint16_t i = 0; i < text_len;)
+    {
+        uint16_t char_w = 0;
+        /*
+         * 手动换行
+         */
+        if (p_text[i] == '\n' ||
+            p_text[i] == '_')
+        {
+            if (cur_x > max_x)
+                max_x = cur_x;
+
+            cur_x = 0;
+            lines++;
+            i++;
+            continue;
+        }
+
+        /*
+         * 当前字符宽度
+         */
+        char_w = GetCharWidth(p_text[i], font);
+
+        /*
+         * GBK中文
+         */
+        if (p_text[i] >= 0x80)
+        {
+            i += 2;
+        }
+        else
+        {
+            i++;
+        }
+
+        /*
+         * 自动换行
+         */
+        if (line_break)
+        {
+            if (cur_x + char_w > SCREEN_PIXEL_ROW)
+            {
+                if (cur_x > max_x)
+                    max_x = cur_x;
+
+                cur_x = 0;
+                lines++;
+            }
+        }
+        cur_x += char_w;
+    }
+
+    if (cur_x > max_x)
+        max_x = cur_x;
+    ret.width = max_x;
+
+    ret.height = lines * font_h;
+    ret.lines = lines;
+    return ret;
+}
+
+FontSize_t AutoFontSelect(const uint8_t *text, uint16_t len)
+{
+    FontSize_t table[] =
+        {
+            font_32,
+            font_24,
+            font_20,
+            font_16,
+            font_14,
+        };
+
+    for (uint8_t i = 0; i < 5; i++)
+    {
+        TextSize_t size = {0};
+        size = MeasureString(text, len, table[i], true);
+
+        if (size.width <= SCREEN_PIXEL_ROW && size.height <= SCREEN_PIXEL_COL)
+        {
+            return table[i];
+        }
+    }
+
+    return font_14;
 }

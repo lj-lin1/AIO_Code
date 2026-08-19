@@ -89,7 +89,7 @@ osThreadId_t Cmd_0CH_TaskHandle;
 const osThreadAttr_t Cmd_0CH_Task_attributes = {
     .name = "Cmd_0CH_TasksTask",
     .stack_size = 256 * 4,
-    .priority = (osPriority_t)osPriorityRealtime7,
+    .priority = (osPriority_t)osPriorityRealtime,
 };
 
 void Open_OCH(void)
@@ -131,17 +131,17 @@ void Cmd_0CH_Task(void *argument)
             send_f.Dev[E6].devtype = AIO_Device.Dev[E6].DeviceType;
             send_f.Dev[E6].devindex = AIO_Device.Dev[E6].DeviceIndex;
             send_f.Dev[E6].devstatus = 0x00;
-            send_f.Dev[E6].devnowstatus = 0x00;
+            send_f.Dev[E6].devnowstatus = 0x01; // 开启
 
             send_f.Dev[E7].devtype = AIO_Device.Dev[E7].DeviceType;
             send_f.Dev[E7].devindex = AIO_Device.Dev[E7].DeviceIndex;
             send_f.Dev[E7].devstatus = 0x00;
-            send_f.Dev[E7].devnowstatus = 0x00;
+            send_f.Dev[E7].devnowstatus = PDin(14);
 
             send_f.Dev[E8].devtype = AIO_Device.Dev[E8].DeviceType;
             send_f.Dev[E8].devindex = AIO_Device.Dev[E8].DeviceIndex;
             send_f.Dev[E8].devstatus = 0x00;
-            send_f.Dev[E8].devnowstatus = 0x00;
+            send_f.Dev[E8].devnowstatus = PDin(15);
 
             send_f.Dev[F4].devtype = AIO_Device.Dev[F4].DeviceType;
             send_f.Dev[F4].devindex = AIO_Device.Dev[F4].DeviceIndex;
@@ -150,7 +150,7 @@ void Cmd_0CH_Task(void *argument)
 
             C_Cmd_Send((uint8_t *)&send_f, sizeof(Cmd_0CH_t));
 
-            flags = osEventFlagsWait(_0CH_evnet, Close_task, osFlagsWaitAny, 5000);
+            flags = osEventFlagsWait(_0CH_evnet, Close_task, osFlagsWaitAny, 4000);
 
             if (flags == Close_task)
                 break;
@@ -170,7 +170,7 @@ osThreadId_t Cmd_0EH_TaskHandle;
 const osThreadAttr_t Cmd_0EH_Task_attributes = {
     .name = "Cmd_0EH_TasksTask",
     .stack_size = 256 * 4,
-    .priority = (osPriority_t)osPriorityRealtime7,
+    .priority = (osPriority_t)osPriorityRealtime1,
 };
 
 void Open_OEH(void)
@@ -335,24 +335,24 @@ void motor_Response(MoStatus_t status)
     memset(&temp_f, 0, sizeof(temp_f));
     Cmd_B1H_t *send_f = (Cmd_B1H_t *)temp_f;
     send_f->cmd = 0xB1;
-    send_f->uinxtime = RTC_GetUnixTime();
+    send_f->uinxtime = __builtin_bswap64(RTC_GetUnixTimeMs());
     memcpy(send_f->LaneHex, AIO_Parameter.LaneHex, sizeof(send_f->LaneHex));
     memcpy(send_f->CertificationInfo, AIO_Parameter.Certificationinfo, sizeof(send_f->CertificationInfo));
     send_f->DeviceNum = 1;
 
     _E4_02H_t *data = (_E4_02H_t *)&send_f->Ctrl[0];
-    data->len = sizeof(_E4_02H_t);
+    data->len = sizeof(_E4_02H_t) - sizeof(data->len);
     data->devtype = AIO_Device.Dev[E4].DeviceType;
     data->devindex = AIO_Device.Dev[E4].DeviceIndex;
     data->devfunc = 0x02;
 
     if (status == Motor_Status_UP)
     {
-        data->barstatus = 0x00; // 0x00:成功,其他:失败
+        data->barstatus = 0x01; // 0x01:抬杆到位
     }
     else if (status == Motor_Status_DOWN)
     {
-        data->barstatus = 0x01; // 0x00:成功,其他:失败
+        data->barstatus = 0x00; // 0x00:落杆到位
     }
 
     C_Cmd_Send((uint8_t *)send_f, sizeof(Cmd_B1H_t) + sizeof(_E4_02H_t));
@@ -370,7 +370,7 @@ static void _E4H_01H_Handle(uint8_t *inbuf, uint16_t len)
     {
         MotorCtrl_UP();
     }
-    else if (data->warmstatus == 0x02)
+    else if (data->warmstatus == 0x00)
     {
         MotorCtrl_DOWN();
     }
@@ -391,7 +391,20 @@ static void _E6H_01H_Handle(uint8_t *inbuf, uint16_t len)
     else
         color = (DispColor_t)data->fontcolor;
 
+    if (color == red)
+        color = green;
+    else if (color == green) // 部标协议中红色和绿色是反的
+        color = red;
+
     FontSize_t font_s = (FontSize_t)data->fontsize;
+
+    if (data->fontsize == 0x00 && data->fontline == 0x00)
+        font_s = AutoFontSelect(data->text, ntohs(data->len) - sizeof(_E6_01H_t) + sizeof(data->len));
+    else
+        font_s = (FontSize_t)data->fontsize - 1;
+
+    fontSize = font_s;
+    fontColor = color;
 
     uint32_t row_offset = 0;
     switch (font_s)
@@ -418,11 +431,11 @@ static void _E6H_01H_Handle(uint8_t *inbuf, uint16_t len)
 
     if (data->fontline == 0x00) // 全屏显示
     {
-        RenderString(0, 0, data->text, ntohs(data->len) - sizeof(_E6_01H_t), color, font_s, font_ht, true);
+        RenderString(0, 0, data->text, ntohs(data->len) - sizeof(_E6_01H_t) + sizeof(data->len), color, font_s, font_ht, true);
     }
     else // 局部显示
     {
-        RenderString(0, row_offset * data->fontline, data->text, ntohs(data->len) - sizeof(_E6_01H_t), color, font_s, font_ht, false);
+        RenderString(0, row_offset * data->fontline, data->text, ntohs(data->len) - sizeof(_E6_01H_t) + sizeof(data->len), color, font_s, font_ht, false);
     }
 }
 // 显示屏清屏
@@ -438,6 +451,14 @@ static void _E6H_02H_Handle(uint8_t *inbuf, uint16_t len)
         Disp_Fill(green, 0);
     else if (data->clartype == 0x03)
         Disp_Fill(yellow, 0);
+    else if (data->clartype == 0x04)
+        Disp_Fill(blue, 0);
+    else if (data->clartype == 0x05)
+        Disp_Fill(purple, 0);
+    else if (data->clartype == 0x06)
+        Disp_Fill(cyan, 0);
+    else if (data->clartype == 0x07)
+        Disp_Fill(white, 0);
     else
         Disp_Fill(black, 0);
 }
@@ -505,13 +526,19 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devtype = AIO_Device.Dev[E4].DeviceType;
                 temp_f->devindex = AIO_Device.Dev[E4].DeviceIndex;
                 temp_f->devfunc = 0x01;
-                temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
-                temp_f->uinxtime1 = RTC_GetUnixTime();
+                temp_f->uinxtime1 = __builtin_bswap64(RTC_GetUnixTimeMs());
 
-                _E4H_01H_Handle(&data->Ctrl[index], sizeof(_E4_01H_t));
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E4].DeviceIndex) // 校验设备序号
+                {
+                    temp_f->ctlstatus = 0x00; // 0x00:成功,01:失败
+                    _E4H_01H_Handle(&data->Ctrl[index], sizeof(_E4_01H_t));
+                }
+                else
+                    temp_f->ctlstatus = 0x01; // 0x00:成功,01:失败
+
                 index += sizeof(_E4_01H_t);
 
-                temp_f->uinxtime2 = RTC_GetUnixTime();
+                temp_f->uinxtime2 = __builtin_bswap64(RTC_GetUnixTimeMs());
                 index_f += sizeof(_E4_10H_t);
             }
             else if (data->Ctrl[index + 4] == 0x02)
@@ -529,14 +556,21 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devtype = AIO_Device.Dev[E6].DeviceType;
                 temp_f->devindex = AIO_Device.Dev[E6].DeviceIndex;
                 temp_f->devfunc = 0x01;
-                temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
-                index_f += sizeof(_E6_10H_t);
 
                 static _E6_01H_t temp;
                 memset(&temp, 0, sizeof(_E6_01H_t));
-                memcpy(&temp, &data->Ctrl[index], sizeof(_E6_01H_t));
-                _E6H_01H_Handle(&data->Ctrl[index], sizeof(_E6_01H_t) + ntohs(temp.len));
-                index += sizeof(_E6_01H_t) + ntohs(temp.len);
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E6].DeviceIndex) // 校验设备序号
+                {
+                    temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
+
+                    memcpy(&temp, &data->Ctrl[index], sizeof(_E6_01H_t));
+                    _E6H_01H_Handle(&data->Ctrl[index], sizeof(_E6_01H_t) + ntohs(temp.len));
+                }
+                else
+                    temp_f->ctlstatus = 0x01;
+
+                index += sizeof(temp.len) + ntohs(temp.len);
+                index_f += sizeof(_E6_10H_t);
             }
             else if (data->Ctrl[index + 4] == 0x02)
             {
@@ -545,11 +579,17 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devtype = AIO_Device.Dev[E6].DeviceType;
                 temp_f->devindex = AIO_Device.Dev[E6].DeviceIndex;
                 temp_f->devfunc = 0x02;
-                temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
-                index_f += sizeof(_E6_20H_t);
 
-                _E6H_02H_Handle(&data->Ctrl[index], sizeof(_E6_02H_t));
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E6].DeviceIndex) // 校验设备序号
+                {
+                    temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
+                    _E6H_02H_Handle(&data->Ctrl[index], sizeof(_E6_02H_t));
+                }
+                else
+                    temp_f->ctlstatus = 0x01; // 0x00:成功,其他:失败
+
                 index += sizeof(_E6_02H_t);
+                index_f += sizeof(_E6_20H_t);
             }
         }
         break;
@@ -561,11 +601,17 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devtype = AIO_Device.Dev[E7].DeviceType;
                 temp_f->devindex = AIO_Device.Dev[E7].DeviceIndex;
                 temp_f->devfunc = 0x01;
-                temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
-                index_f += sizeof(_E7_10H_t);
 
-                _E7H_01H_Handle(&data->Ctrl[index], sizeof(_E7_01H_t));
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E7].DeviceIndex) // 校验设备序号
+                {
+                    temp_f->ctlstatus = 0x00; // 0x00:成功,01:失败
+                    _E7H_01H_Handle(&data->Ctrl[index], sizeof(_E7_01H_t));
+                }
+                else
+                    temp_f->ctlstatus = 0x01; // 0x00:成功,01:失败
+
                 index += sizeof(_E7_01H_t);
+                index_f += sizeof(_E7_10H_t);
             }
         }
         break;
@@ -577,11 +623,17 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devtype = AIO_Device.Dev[E8].DeviceType;
                 temp_f->devindex = AIO_Device.Dev[E8].DeviceIndex;
                 temp_f->devfunc = 0x01;
-                temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
-                index_f += sizeof(_E8_10H_t);
 
-                _E8H_01H_Handle(&data->Ctrl[index], sizeof(_E8_01H_t));
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E8].DeviceIndex) // 校验设备序号
+                {
+                    temp_f->ctlstatus = 0x00; // 0x00:成功,01:失败
+                    _E8H_01H_Handle(&data->Ctrl[index], sizeof(_E8_01H_t));
+                }
+                else
+                    temp_f->ctlstatus = 0x01; // 0x00:成功,01:失败
+
                 index += sizeof(_E8_01H_t);
+                index_f += sizeof(_E8_10H_t);
             }
         }
         break;
@@ -593,14 +645,21 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devtype = AIO_Device.Dev[F4].DeviceType;
                 temp_f->devindex = AIO_Device.Dev[F4].DeviceIndex;
                 temp_f->devfunc = 0x01;
-                temp_f->ctlstatus = 0x00; // 0x00:成功,其他:失败
-                index_f += sizeof(_F4_10H_t);
 
                 static _F4_01H_t temp;
                 memset(&temp, 0, sizeof(_F4_01H_t));
-                memcpy(&temp, &data->Ctrl[index], sizeof(_F4_01H_t));
-                _F4H_01H_Handle(&data->Ctrl[index], sizeof(_F4_01H_t) + ntohs(temp.len));
-                index += sizeof(_F4_01H_t) + ntohs(temp.len);
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[F4].DeviceIndex) // 校验设备序号
+                {
+                    temp_f->ctlstatus = 0x00; // 0x00:成功,01:失败
+
+                    memcpy(&temp, &data->Ctrl[index], sizeof(_F4_01H_t));
+                    _F4H_01H_Handle(&data->Ctrl[index], sizeof(_F4_01H_t) + ntohs(temp.len));
+                }
+                else
+                    temp_f->ctlstatus = 0x01; // 0x00:成功,01:失败
+
+                index += sizeof(temp.len) + ntohs(temp.len);
+                index_f += sizeof(_F4_10H_t);
             }
         }
         break;
@@ -686,7 +745,7 @@ static void TCP_CMD_Parse(void)
 void ClientParse_Task(void *argument)
 {
     osDelay(1000);
-    clientRxSem = osSemaphoreNew(1, 1, NULL);
+    clientRxSem = osSemaphoreNew(1, 0, NULL);
 
     Cmd_0CH_TaskHandle = osThreadNew(Cmd_0CH_Task, NULL, &Cmd_0CH_Task_attributes);
     Cmd_0EH_TaskHandle = osThreadNew(Cmd_0EH_Task, NULL, &Cmd_0EH_Task_attributes);

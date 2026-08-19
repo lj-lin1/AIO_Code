@@ -187,7 +187,7 @@ static void Cmd_0BH_Handler(uint8_t *inbuf, uint16_t len)
         case 0XF4: {
             AIO_Device.Dev[F4].DeviceType = 0xF4;
             AIO_Device.Dev[F4].DeviceIndex = data->Dev[index + 1];
-            index += 4;
+            index += 12;
         }
         break;
 
@@ -358,7 +358,7 @@ static void TCP_CMD_Parse(void)
 void TcpParse_Task(void *argument)
 {
     osDelay(1000);
-    serverRxSem = osSemaphoreNew(1, 1, NULL);
+    serverRxSem = osSemaphoreNew(1, 0, NULL);
 
     for (;;)
     {

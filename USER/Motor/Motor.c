@@ -1,6 +1,6 @@
 /*
  * @note Motor.c 栏杆控制部分
- * @author 适配：万胜栏杆控制器（蓝色）
+ * @author 适配：威捷栏杆控制器（透明）
  */
 
 #include "Motor.h"
@@ -21,12 +21,15 @@ typedef enum
     MoStatus_diff, // 状态不对齐
 } MoCtrl_t;
 
-static const uint8_t ctrl_up[8] = {0x01, 0x06, 0x00, 0xB5, 0x00, 0x01, 0x59, 0xEC};
-static const uint8_t ctrl_down[8] = {0x01, 0x06, 0x00, 0xB5, 0x00, 0x02, 0x19, 0xED};
+// fd 00 01 03 fd fa
+static const uint8_t ctrl_up[6] = {0xfd, 0x00, 0x01, 0x03, 0xfd, 0xfa};
+// fd 00 01 05 fd fa
+static const uint8_t ctrl_down[6] = {0xfd, 0x00, 0x01, 0x05, 0xfd, 0xfa};
 
 static MoCtrl_t GetStatus(uint32_t flags)
 {
-    uint8_t sendbuf[8] = {0x01, 0x03, 0xD0, 0X1A, 0X00, 0X02, 0XDD, 0X0C}; // 读取状态指令
+    // fd 00 01 00 fd fa
+    uint8_t sendbuf[6] = {0xfd, 0x00, 0x01, 0X00, 0Xfd, 0Xfa}; // 读取状态指令
     RS485_Send(sendbuf, sizeof(sendbuf));
 
     MoData_msg_t msg = {0};
@@ -68,7 +71,7 @@ static MoCtrl_t SetStatus(uint32_t flags)
     else if (flags == Motor_DOWN)
         memcpy(sendbuf, ctrl_down, sizeof(ctrl_down));
 
-    RS485_Send(sendbuf, 8);
+    RS485_Send(sendbuf, 6);
     return MoStatus_init;
 }
 
@@ -134,9 +137,9 @@ void MotorCtrl_Task(void *argument)
         status = MoStatus_init;
         for (;;)
         {
-            osDelay(200);
+            osDelay(50);
 
-            if (fixnum > 10)
+            if (fixnum > 4)
             {
                 fixnum = 0;
                 break;
@@ -144,19 +147,20 @@ void MotorCtrl_Task(void *argument)
 
             if (status == MoStatus_init)
             {
+                fixnum++;
                 status = GetStatus(flags);
                 continue;
             }
 
             if (status == MoStatus_diff)
             {
-                fixnum++;
                 status = SetStatus(flags);
                 continue;
             }
 
             if (status == MoStatus_same)
             {
+                fixnum = 0;
                 Comm_Response(flags);
                 break;
             }
@@ -164,35 +168,15 @@ void MotorCtrl_Task(void *argument)
     }
 }
 
-uint16_t Modbus_CRC16(const uint8_t *data, uint16_t len)
-{
-    uint16_t crc = 0xFFFF;
-
-    for (uint16_t i = 0; i < len; i++)
-    {
-        crc ^= data[i]; // 与当前字节异或
-
-        for (uint8_t j = 0; j < 8; j++)
-        {
-            if (crc & 0x0001)
-                crc = (crc >> 1) ^ 0xA001; // 多项式 0xA001
-            else
-                crc >>= 1;
-        }
-    }
-
-    return crc; // 注意：返回值（高字节在前的表示）
-}
-
 static void motor_getstatus(uint8_t *data)
 {
     MoData_msg_t msg = {0};
-    if (*data == 0x0C)
+    if (*data == 0x09)
     {
         msg.data = Motor_Status_UP;
         osMessageQueuePut(MotorData_Queue, &msg, 0, osWaitForever);
     }
-    else if (*data == 0x0A)
+    else if (*data == 0x0C)
     {
         msg.data = Motor_Status_DOWN;
         osMessageQueuePut(MotorData_Queue, &msg, 0, osWaitForever);
@@ -201,61 +185,51 @@ static void motor_getstatus(uint8_t *data)
 
 static void MotorData_Handle(void)
 {
-    while (RB_GetAvailable(&RS485_BUFFER) >= 8)
+    while (RB_GetAvailable(&RS485_BUFFER) >= 4)
     {
         osDelay(1);
         uint8_t addr = 0;
 
-        /* 查找帧头 0xFF */
+        /* 查找帧头 0xFD */
         if (!RB_PeekByte(&RS485_BUFFER, 0, &addr))
             break;
 
-        if (addr != 0x01)
+        if (addr != 0xFD)
         {
             /* 丢弃一个字节继续找 */
             RB_SkipBytes(&RS485_BUFFER, 1);
             continue;
         }
 
-        /* 读取命令字段 */
-        uint8_t cmd = 0;
-        if (!RB_PeekByte(&RS485_BUFFER, 1, &cmd))
+        /* 读取空闲字段 */
+        uint8_t re = 0;
+        if (!RB_PeekByte(&RS485_BUFFER, 1, &re))
             break;
 
-        uint8_t pktLen = 0;
-
-        if (cmd == 0x03)
-            pktLen = 9;
-        else if (cmd == 0x06)
-            pktLen = 8;
-        else
+        if (re != 0x00)
         {
             /* 丢弃一个字节继续找 */
             RB_SkipBytes(&RS485_BUFFER, 1);
             continue;
         }
 
+        uint8_t pktLen = 0;
+        pktLen = 6; // 固定长度
+
         /* 取出完整帧*/
-        uint8_t frame[256] = {0};
+        uint8_t frame[64] = {0};
         RB_PeekBlock(&RS485_BUFFER, 0, frame, pktLen);
 
-        /* 校验 */
-        uint16_t crc = Modbus_CRC16(frame, pktLen - 2);
-        uint16_t recvXor = (frame[pktLen - 1] << 8) | frame[pktLen - 2];
-        if (recvXor != crc)
+        switch (frame[3])
         {
-            RB_SkipBytes(&RS485_BUFFER, 1);
-            continue;
-        }
-
-        switch (cmd)
-        {
-        case 0x03: {
+        case 0x09: {
             motor_getstatus(&frame[3]);
         }
         break;
-        case 0x06:
-            break;
+        case 0x0C: {
+            motor_getstatus(&frame[3]);
+        }
+        break;
         default:
             break;
         }

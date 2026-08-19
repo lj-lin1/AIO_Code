@@ -119,7 +119,7 @@ ColorHandler color_handlers[] = {
 };
 
 /**
- * @brief P4模组，编号1-800
+ * @brief P4模组，编号1-800/1-1038
  * @brief 通用一体机扫描，竖安装
  */
 void convert_pixelmap(void)
@@ -279,7 +279,7 @@ void point_order_test(DispColor_t color, int32_t num_of_point, uint8_t channel)
     HAL_NVIC_EnableIRQ(TIM4_IRQn);
 }
 
-volatile uint8_t light_level = 1; // 亮度等级
+volatile uint8_t light_level = 4; // 亮度等级
 /**
  * @brief 软件pwm调光
  *

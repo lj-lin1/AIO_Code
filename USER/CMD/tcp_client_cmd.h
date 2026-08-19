@@ -27,6 +27,19 @@ typedef struct __attribute__((packed)) {
     uint8_t userlen;      // 用户数据长度(此为0X00，无用户数据)
 } deviceInfo_0CH_t;
 
+/*设备运行状态:
+栏杆机状态，00H-落杆，01H-抬杆
+车辆检测器状态，00H-无车，01H-有车
+车牌自动识别状态，00H-关闭，01H-开启
+RSU 路侧单元状态，00H-关闭，01H-开启
+信息显示屏状态，00H-关闭，01H-开启
+通行灯状态，00H-红灯，01H-绿灯
+雾灯状态，00H-关闭，01H-开启
+雨棚信号灯状态，00H-红灯，01H-绿灯
+报警器状态，00H-停止报警，01H-开始报警
+LED 情报板状态，00H-关闭，01H-开启
+*/
+
 typedef struct __attribute__((packed)) {
     uint8_t cmd;                  // 命令
     uint32_t uinxtime;            // 时间戳
@@ -139,8 +152,8 @@ typedef struct __attribute__((packed)) { // 栏杆机需要在控制完成后返回数据
     uint8_t devindex;                    // 设备序号
     uint8_t devfunc;                     // 命令
     uint8_t ctlstatus;                   // 控制结果(00H-成功，01H-失败)
-    uint32_t uinxtime1;                  // 收到通知时间
-    uint32_t uinxtime2;                  // 控制完成时间
+    uint64_t uinxtime1;                  // 收到通知时间
+    uint64_t uinxtime2;                  // 控制完成时间
 } _E4_10H_t;
 
 // 上报(02H)

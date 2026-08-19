@@ -207,7 +207,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     /* USER CODE BEGIN Callback 0 */
     if (htim == &htim3)
     {
-        // send_hub75_buff();
+        send_hub75_buff();
     }
     if (htim->Instance == TIM4)
     {

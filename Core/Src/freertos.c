@@ -67,7 +67,7 @@ extern TIM_HandleTypeDef htim4;
 osThreadId_t defaultTaskHandle;
 const osThreadAttr_t defaultTask_attributes = {
     .name = "defaultTask",
-    .stack_size = 256 * 4,
+    .stack_size = 512 * 4,
     .priority = (osPriority_t)osPriorityNormal,
 };
 
@@ -77,7 +77,7 @@ osThreadId_t ledTaskHandle;
 const osThreadAttr_t ledTask_attributes = {
     .name = "ledTask",
     .stack_size = 256,
-    .priority = (osPriority_t)osPriorityRealtime1,
+    .priority = (osPriority_t)osPriorityLow,
 };
 extern void Led_Task(void *argument);
 
@@ -85,7 +85,7 @@ osThreadId_t IOCtrlTaskHandle;
 const osThreadAttr_t IOCtrlTask_attributes = {
     .name = "IOCtrlTask",
     .stack_size = 128 * 4,
-    .priority = (osPriority_t)osPriorityLow2,
+    .priority = (osPriority_t)osPriorityNormal1,
 };
 
 osThreadId_t TestKeyTaskHandle;
@@ -99,7 +99,7 @@ osThreadId_t Display_TaskHandle;
 const osThreadAttr_t Display_Task_attributes = {
     .name = "Display_Task",
     .stack_size = 512 * 4,
-    .priority = (osPriority_t)osPriorityLow3,
+    .priority = (osPriority_t)osPriorityNormal2,
 };
 extern void Display_Task(void *argument);
 
@@ -107,7 +107,7 @@ osThreadId_t MotorCtrl_TaskHandle;
 const osThreadAttr_t MotorCtrl_Task_attributes = {
     .name = "MotorCtrl_Task",
     .stack_size = 256 * 4,
-    .priority = (osPriority_t)osPriorityRealtime1,
+    .priority = (osPriority_t)osPriorityAboveNormal1,
 };
 extern void MotorCtrl_Task(void *argument);
 
@@ -115,7 +115,7 @@ osThreadId_t MotorData_TaskHandle;
 const osThreadAttr_t MotorData_Task_attributes = {
     .name = "MotorData_Task",
     .stack_size = 256 * 4,
-    .priority = (osPriority_t)osPriorityRealtime2,
+    .priority = (osPriority_t)osPriorityAboveNormal2,
 };
 extern void MotorData_Task(void *argument);
 
@@ -123,7 +123,7 @@ osThreadId_t Net_TaskHandle;
 const osThreadAttr_t Net_Task_attributes = {
     .name = "Net_Task",
     .stack_size = 256 * 4,
-    .priority = (osPriority_t)osPriorityRealtime4,
+    .priority = (osPriority_t)osPriorityHigh4,
 };
 extern void TcpMgr_Task(void *argument);
 
@@ -131,7 +131,7 @@ osThreadId_t TCPClient_TaskHandle;
 const osThreadAttr_t TCPClient_Task_attributes = {
     .name = "TCPClient_Task",
     .stack_size = 256 * 4,
-    .priority = (osPriority_t)osPriorityRealtime4,
+    .priority = (osPriority_t)osPriorityHigh5,
 };
 extern void TCP_Client_Task(void *argument);
 
@@ -139,7 +139,7 @@ osThreadId_t Udp_TaskHandle;
 const osThreadAttr_t Udp_Task_attributes = {
     .name = "Udp_Task",
     .stack_size = 256 * 4,
-    .priority = (osPriority_t)osPriorityRealtime4,
+    .priority = (osPriority_t)osPriorityHigh6,
 };
 extern void UDP_Manager_Task(void *argument);
 
@@ -147,7 +147,7 @@ osThreadId_t TcpParse_TaskHandle;
 const osThreadAttr_t TcpParse_Task_attributes = {
     .name = "TcpParse_Task",
     .stack_size = 512 * 4,
-    .priority = (osPriority_t)osPriorityRealtime5,
+    .priority = (osPriority_t)osPriorityAboveNormal4,
 };
 extern void TcpParse_Task(void *argument);
 
@@ -155,7 +155,7 @@ osThreadId_t ClientParse_TaskHandle;
 const osThreadAttr_t ClientParse_Task_attributes = {
     .name = "ClientParse_Task",
     .stack_size = 512 * 4,
-    .priority = (osPriority_t)osPriorityRealtime5,
+    .priority = (osPriority_t)osPriorityAboveNormal5,
 };
 extern void ClientParse_Task(void *argument);
 
@@ -163,7 +163,7 @@ osThreadId_t Iap_TaskHandle;
 const osThreadAttr_t IapTask_attributes = {
     .name = "iap_handle_task",
     .stack_size = 512 * 4,
-    .priority = (osPriority_t)osPriorityRealtime5,
+    .priority = (osPriority_t)osPriorityAboveNormal6,
 };
 extern void Iap_Task(void *argument);
 
@@ -171,7 +171,7 @@ osThreadId_t RS485_TaskHandle;
 const osThreadAttr_t RS485_Task_attributes = {
     .name = "RS485_Task",
     .stack_size = 512 * 4,
-    .priority = (osPriority_t)osPriorityRealtime5,
+    .priority = (osPriority_t)osPriorityHigh1,
 };
 extern void RS485_Task(void *argument);
 
@@ -179,7 +179,7 @@ osThreadId_t RS232_TaskHandle;
 const osThreadAttr_t RS232_Task_attributes = {
     .name = "RS232_Task",
     .stack_size = 512 * 4,
-    .priority = (osPriority_t)osPriorityRealtime5,
+    .priority = (osPriority_t)osPriorityHigh2,
 };
 extern void RS232_Task(void *argument);
 /* USER CODE END FunctionPrototypes */
