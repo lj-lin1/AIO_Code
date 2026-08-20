@@ -16,6 +16,17 @@ typedef enum {
     RS232_PORT_USART6 = 1,
 } RS232_Port_t;
 
+/* ================= 端口描述结构 ================= */
+
+typedef struct
+{
+    UART_HandleTypeDef *huart;
+    uint8_t rx_dma_buf[RS232_RX_DMA_LEN];
+    uint8_t frame_buf[RS232_RX_DMA_LEN];
+    QueueHandle_t rx_queue;
+    SemaphoreHandle_t tx_sem;
+} RS232_Handle_t;
+
 /* ================= 接口 ================= */
 
 void RS232_Init(void);

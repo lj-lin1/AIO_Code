@@ -185,7 +185,7 @@ void RenderString(uint32_t start_x, uint32_t start_y, const uint8_t *p_text, uin
             break;
         }
         // "_" ºÍ "\n" »»ÐÐ
-        if (i + 1 < text_len)
+        if (i + 1 <= text_len)
         {
             if (((p_text[i] == '\n') || (p_text[i] == '_')) && line_break)
             {

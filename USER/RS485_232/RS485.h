@@ -7,6 +7,8 @@
 #include "semphr.h"
 #include "RingBuffer.h"
 
+extern UART_HandleTypeDef huart1;
+
 extern RingBuffer RS485_BUFFER;
 
 /* ================= 用户配置 ================= */
