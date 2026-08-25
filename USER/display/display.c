@@ -1,5 +1,8 @@
 #include "display.h"
+#include "render.h"
+#include "tcp_client_cmd.h"
 #include "tim.h"
+#include "voice.h"
 
 osThreadId_t RefreshTaskHandle;
 const osThreadAttr_t RefreshTask_attributes = {
@@ -279,7 +282,7 @@ void point_order_test(DispColor_t color, int32_t num_of_point, uint8_t channel)
     HAL_NVIC_EnableIRQ(TIM4_IRQn);
 }
 
-volatile uint8_t light_level = 4; // 亮度等级
+volatile uint8_t light_level = 6; // 亮度等级
 /**
  * @brief 软件pwm调光
  *
@@ -303,12 +306,17 @@ void Display_Task(void *argument)
     __HAL_DBGMCU_FREEZE_TIM3();
     __HAL_DBGMCU_FREEZE_TIM4();
 
-    light_level = 1;
+    light_level = 7;
     init_hub75();
     memset(pixel_map, 0, sizeof(pixel_map));
     memset(hub75_buff, 0, sizeof(hub75_buff));
     HAL_TIM_Base_Start_IT(&htim3);
     HAL_TIM_Base_Start_IT(&htim4);
+
+    RenderString(0, 0, (uint8_t *)"欢迎行驶_高速公路_祝您旅途愉快", strlen("欢迎行驶_高速公路_祝您旅途愉快"), green, font_20, font_ht, true);
+    osDelay(1000);
+    Voice_Send((uint8_t *)"欢迎行驶高速公路祝您旅途愉快", strlen("欢迎行驶高速公路祝您旅途愉快"));
+    LAMP = 1;
 
     for (;;)
     {

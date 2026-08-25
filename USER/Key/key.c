@@ -3,10 +3,12 @@
 #include "freertos_os2.h"
 #include "gpio.h"
 #include "render.h"
+#include "tcp_client_cmd.h"
+#include "voice.h"
 
 osSemaphoreId_t test_semaphore;
 
-static const uint8_t dev_info[] = "程序:_9J302E5110_模组:_1-1038";
+static const uint8_t dev_info[] = "程序:_9J302E9110_模组:_1-1038";
 
 static const uint8_t testDisBuf[][120] = {
     "重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重",
@@ -31,6 +33,9 @@ void TestKey_Task(void *argument)
     DispColor_t tempColor = red;
     FontSize_t tempSize = font_14;
     FontType_t tempType = font_fs;
+
+    bool lamp_f = false;
+    bool motor_f = false;
 
     for (;;)
     {
@@ -81,6 +86,25 @@ void TestKey_Task(void *argument)
             if (tempType >= font_ht)
             {
                 tempType = font_fs;
+
+                HS = 1;
+                LAMP = !lamp_f;
+
+                if (!motor_f)
+                {
+                    MotorCtrl_UP();
+                    Voice_Send((uint8_t *)"栏杆抬起", strlen("栏杆抬起"));
+                }
+                else
+                {
+                    MotorCtrl_DOWN();
+                    Voice_Send((uint8_t *)"栏杆落下", strlen("栏杆落下"));
+                }
+
+                osDelay(2000);
+                HS = 0;
+                lamp_f = !lamp_f;
+                motor_f = !motor_f;
             }
             testDisPlayCnt = 0;
         }

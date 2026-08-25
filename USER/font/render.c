@@ -218,6 +218,9 @@ void RenderChar(const uint8_t *p_text, uint16_t *x, uint16_t *y, FontSize_t font
     if (*y > SCREEN_PIXEL_COL - CHAR_HEIGHT)
         return;
 
+    if (*x > SCREEN_PIXEL_ROW - CHAR_WEIGHT)
+        return;
+
     for (uint8_t i = 0; i < CHAR_HEIGHT; i++)
     { // ÐÐ±éÀú
         for (uint8_t j = 0; j < CHAR_WEIGHT; j++)

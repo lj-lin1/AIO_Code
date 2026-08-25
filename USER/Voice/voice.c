@@ -25,6 +25,7 @@ void TxVoce(u8 *inbuf, u16 len)
 void Voice_Send(uint8_t *data, uint16_t len)
 {
     voice_msg_t msg = {0};
+    msg.volume = 0x08;
     uint8_t vol_cmd[4] = {0x5B, 0x76, 0x30, 0x5D};
 
     vol_cmd[2] = msg.volume + 0x31;
@@ -32,6 +33,7 @@ void Voice_Send(uint8_t *data, uint16_t len)
 
     osDelay(100);
     memcpy(msg.data, data, len);
+    msg.len = len;
 
     TxVoce(msg.data, msg.len);
 }

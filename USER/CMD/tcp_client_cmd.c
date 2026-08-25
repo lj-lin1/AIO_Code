@@ -435,7 +435,7 @@ static void _E6H_01H_Handle(uint8_t *inbuf, uint16_t len)
     }
     else // 局部显示
     {
-        RenderString(0, row_offset * data->fontline, data->text, ntohs(data->len) - sizeof(_E6_01H_t) + sizeof(data->len), color, font_s, font_ht, false);
+        RenderString(0, row_offset * (data->fontline - 1), data->text, ntohs(data->len) - sizeof(_E6_01H_t) + sizeof(data->len), color, font_s, font_ht, false);
     }
 }
 // 显示屏清屏

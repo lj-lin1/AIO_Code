@@ -1,6 +1,6 @@
 /*
  * @note Motor.c 栏杆控制部分
- * @author 适配：威捷栏杆控制器（透明）
+ * @author 适配：斯奥克栏杆控制器（窄）
  */
 
 #include "Motor.h"
@@ -21,15 +21,15 @@ typedef enum
     MoStatus_diff, // 状态不对齐
 } MoCtrl_t;
 
-// fd 00 01 03 fd fa
-static const uint8_t ctrl_up[6] = {0xfd, 0x00, 0x01, 0x03, 0xfd, 0xfa};
-// fd 00 01 05 fd fa
-static const uint8_t ctrl_down[6] = {0xfd, 0x00, 0x01, 0x05, 0xfd, 0xfa};
+// 01 06 08 90 00 01 4A 47
+static const uint8_t ctrl_up[8] = {0x01, 0x06, 0x08, 0x90, 0x00, 0x01, 0x4A, 0x47};
+// 01 06 08 91 00 01 1B 87
+static const uint8_t ctrl_down[8] = {0x01, 0x06, 0x08, 0x91, 0x00, 0x01, 0x1B, 0x87};
 
 static MoCtrl_t GetStatus(uint32_t flags)
 {
-    // fd 00 01 00 fd fa
-    uint8_t sendbuf[6] = {0xfd, 0x00, 0x01, 0X00, 0Xfd, 0Xfa}; // 读取状态指令
+    // 01 03 0A 07 00 01 36 13
+    uint8_t sendbuf[8] = {0x01, 0x03, 0x0A, 0x07, 0x00, 0x01, 0x36, 0x13}; // 读取状态指令
     RS485_Send(sendbuf, sizeof(sendbuf));
 
     MoData_msg_t msg = {0};
@@ -71,7 +71,7 @@ static MoCtrl_t SetStatus(uint32_t flags)
     else if (flags == Motor_DOWN)
         memcpy(sendbuf, ctrl_down, sizeof(ctrl_down));
 
-    RS485_Send(sendbuf, 6);
+    RS485_Send(sendbuf, 8);
     return MoStatus_init;
 }
 
@@ -126,6 +126,7 @@ void MotorCtrl_Task(void *argument)
     MotorCtrl_Event = osEventFlagsNew(NULL);
     MoCtrl_t status = MoStatus_init;
     uint8_t fixnum = 0; // 修正次数
+
     for (;;)
     {
         uint32_t flags = osEventFlagsWait(
@@ -168,15 +169,35 @@ void MotorCtrl_Task(void *argument)
     }
 }
 
+uint16_t Modbus_CRC16(const uint8_t *data, uint16_t len)
+{
+    uint16_t crc = 0xFFFF;
+
+    for (uint16_t i = 0; i < len; i++)
+    {
+        crc ^= data[i]; // 与当前字节异或
+
+        for (uint8_t j = 0; j < 8; j++)
+        {
+            if (crc & 0x0001)
+                crc = (crc >> 1) ^ 0xA001; // 多项式 0xA001
+            else
+                crc >>= 1;
+        }
+    }
+
+    return crc; // 注意：返回值（高字节在前的表示）
+}
+
 static void motor_getstatus(uint8_t *data)
 {
     MoData_msg_t msg = {0};
-    if (*data == 0x09)
+    if (*data == 0x06)
     {
         msg.data = Motor_Status_UP;
         osMessageQueuePut(MotorData_Queue, &msg, 0, osWaitForever);
     }
-    else if (*data == 0x0C)
+    else if (*data == 0x08)
     {
         msg.data = Motor_Status_DOWN;
         osMessageQueuePut(MotorData_Queue, &msg, 0, osWaitForever);
@@ -190,46 +211,56 @@ static void MotorData_Handle(void)
         osDelay(1);
         uint8_t addr = 0;
 
-        /* 查找帧头 0xFD */
+        /* 查找ID */
         if (!RB_PeekByte(&RS485_BUFFER, 0, &addr))
             break;
 
-        if (addr != 0xFD)
+        if (addr != 0x01)
         {
             /* 丢弃一个字节继续找 */
             RB_SkipBytes(&RS485_BUFFER, 1);
             continue;
         }
 
-        /* 读取空闲字段 */
-        uint8_t re = 0;
-        if (!RB_PeekByte(&RS485_BUFFER, 1, &re))
+        /* 读取命令字段 */
+        uint8_t cmd = 0;
+        if (!RB_PeekByte(&RS485_BUFFER, 1, &cmd))
             break;
 
-        if (re != 0x00)
+        uint8_t pktLen = 0;
+
+        if (cmd == 0x03)
+            pktLen = 7;
+        else if (cmd == 0x06)
+            pktLen = 8;
+        else
         {
             /* 丢弃一个字节继续找 */
             RB_SkipBytes(&RS485_BUFFER, 1);
             continue;
         }
 
-        uint8_t pktLen = 0;
-        pktLen = 6; // 固定长度
-
         /* 取出完整帧*/
-        uint8_t frame[64] = {0};
+        uint8_t frame[256] = {0};
         RB_PeekBlock(&RS485_BUFFER, 0, frame, pktLen);
 
-        switch (frame[3])
+        /* 校验 */
+        uint16_t crc = Modbus_CRC16(frame, pktLen - 2);
+        uint16_t recvXor = (frame[pktLen - 1] << 8) | frame[pktLen - 2];
+        if (recvXor != crc)
         {
-        case 0x09: {
-            motor_getstatus(&frame[3]);
+            RB_SkipBytes(&RS485_BUFFER, 1);
+            continue;
+        }
+
+        switch (cmd)
+        {
+        case 0x03: {
+            motor_getstatus(&frame[4]);
         }
         break;
-        case 0x0C: {
-            motor_getstatus(&frame[3]);
-        }
-        break;
+        case 0x06:
+            break;
         default:
             break;
         }
