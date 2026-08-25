@@ -631,6 +631,6 @@ void TcpParse_Task(void *argument)
 
         // 尽可能多解析
         Net_CmdHandler();
-        osDelay(5);
+        osDelay(1);
     }
 }

@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -rn \"SNDTIMEO\\\\|sendtimeout\\\\|send_timeout\\\\|TCP_SEND_TIMEOUT\" USER/ LWIP/Target/lwipopts.h)",
+      "Bash(grep -rn \"RCVTIMEO\\\\|set_recvtimeout\" USER/ LWIP/Target/lwipopts.h)"
+    ]
+  }
+}

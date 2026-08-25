@@ -3,7 +3,7 @@
 
 #include "cmsis_os2.h"
 
-/* ÊÂ¼şÎ» */
+/* äº‹ä»¶ä½ */
 #define NET_EVT_RX        (1U << 0)
 #define NET_EVT_CLOSE     (1U << 1)
 #define NET_EVT_LINK_UP   (1U << 2)
@@ -19,8 +19,5 @@ extern osEventFlagsId_t g_netEvent;
 extern net_state_t g_netState;
 
 void TCP_Manager_Task(void *argument);
-
-/* TCP_Server »Øµ÷ */
-void NetMgr_OnConnected(void);
 
 #endif

@@ -2,14 +2,18 @@
 #include "RingBuffer.h"
 #include "cmsis_os2.h"
 #include "iap_cmd.h"
-#include "lwip/tcpip.h"
+#include "lwip/api.h"
+#include "lwip/netbuf.h"
+#include "lwip/tcp.h"
 #include "stm32f4xx.h"
 #include "w25qxx.h"
 #include <string.h>
 
-#define TCP_KEEPIDLE_DEFAULT 60000  // 60s ÎŞÊı¾İ¿ªÊ¼Ì½²â
-#define TCP_KEEPINTVL_DEFAULT 10000 // Ã¿10s·¢Ò»´ÎÌ½²â
-#define TCP_KEEPCNT_DEFAULT 5       // ×î¶à5´Î
+#define TCP_RECV_POLL_MS    200  // recv è½®è¯¢è¶…æ—¶
+
+#define TCP_KEEPIDLE_DEFAULT 60000  // 60s æ— æ•°æ®å¼€å§‹æ¢æµ‹
+#define TCP_KEEPINTVL_DEFAULT 10000 // æ¯10så‘ä¸€æ¬¡æ¢æµ‹
+#define TCP_KEEPCNT_DEFAULT 5       // æœ€å¤š5æ¬¡
 
 NET_Parameter_t net_param = {
     .IP = {0},
@@ -19,213 +23,138 @@ NET_Parameter_t net_param = {
     .MAC = {0},
 };
 
-/* ½ÓÊÕ»º´æ */
+/* æ¥æ”¶ç¼“å­˜ */
 RingBuffer netRecvBuf = {0};
 
-extern uint32_t g_ms_tick;
-extern osEventFlagsId_t g_netEvent;
+/* å½“å‰æ´»åŠ¨è¿æ¥ï¼ˆå•è¿æ¥ï¼‰ */
+struct netconn *g_conn = NULL;
+static struct netconn *g_listen = NULL;
+static osMutexId_t g_conn_mutex = NULL;
 
-extern void NetMgr_OnConnected(void);
-
-/* ÊÂ¼şÎ» */
-#define NET_EVT_RX (1U << 0)
-#define NET_EVT_CLOSE (1U << 1)
-
-/* µ±Ç°»á»° */
-tcp_session_t *g_session = NULL;
-
-/* ================= recv »Øµ÷ ================= */
-static err_t tcp_server_recv(void *arg,
-                             struct tcp_pcb *pcb,
-                             struct pbuf *p,
-                             err_t err)
-{
-    tcp_session_t *s = (tcp_session_t *)arg;
-
-    /* ¶Ô¶ËÕı³£¹Ø±Õ */
-    if (p == NULL)
-    {
-        tcp_close(pcb);
-        free(s);
-        g_session = NULL;
-        tcp_arg(pcb, NULL);
-
-        osEventFlagsSet(g_netEvent, NET_EVT_CLOSE);
-        return ERR_OK;
-    }
-
-    s->last_rx_time = g_ms_tick;
-
-    for (struct pbuf *q = p; q; q = q->next)
-    {
-        RB_PutByte_Bulk(&netRecvBuf,
-                        (uint8_t *)q->payload,
-                        q->len);
-    }
-
-    tcp_recved(pcb, p->tot_len);
-    pbuf_free(p);
-
-    osEventFlagsSet(g_netEvent, NET_EVT_RX);
-    return ERR_OK;
-}
-
-/* ================= err »Øµ÷£¨Î¨Ò»ÊÍ·Åµã£© ================= */
-static void tcp_server_err(void *arg, err_t err)
-{
-    tcp_session_t *s = (tcp_session_t *)arg;
-
-    if (s)
-        free(s);
-
-    g_session = NULL;
-
-    /* Í¨Öª NetManager »Øµ½¼àÌıÌ¬ */
-    osEventFlagsSet(g_netEvent, NET_EVT_CLOSE);
-}
-
-/* ================= accept »Øµ÷ ================= */
-static void tcp_server_kill_session(void)
-{
-    if (g_session && g_session->pcb)
-    {
-        /* ½â°ó»Øµ÷£¬·ÀÖ¹Ò°Ö¸Õë */
-        tcp_arg(g_session->pcb, NULL);
-        tcp_recv(g_session->pcb, NULL);
-        tcp_err(g_session->pcb, NULL);
-
-        /* Ç¿ÖÆ¶Ï¿ª */
-        tcp_abort(g_session->pcb);
-
-        free(g_session);
-        g_session = NULL;
-
-        osEventFlagsSet(g_netEvent, NET_EVT_CLOSE);
-    }
-}
-
-static err_t tcp_server_accept(void *arg,
-                               struct tcp_pcb *pcb,
-                               err_t err)
-{
-    /* Ö»ÔÊĞíÒ»¸öÁ¬½Ó */
-    if (g_session)
-    {
-        tcp_server_kill_session();
-        return ERR_ABRT;
-    }
-
-    tcp_session_t *s = malloc(sizeof(tcp_session_t));
-    if (!s)
-        return ERR_MEM;
-
-    memset(s, 0, sizeof(*s));
-    s->pcb = pcb;
-    s->connected = true;
-    s->last_rx_time = g_ms_tick;
-    s->last_tx_time = g_ms_tick;
-
-    g_session = s;
-
-    tcp_arg(pcb, s);
-    tcp_recv(pcb, tcp_server_recv);
-    tcp_err(pcb, tcp_server_err);
-
-    /* ¿ªÆôKeepAlive */
-    pcb->so_options |= SOF_KEEPALIVE;
-
-    pcb->keep_idle = TCP_KEEPIDLE_DEFAULT;   // 60s
-    pcb->keep_intvl = TCP_KEEPINTVL_DEFAULT; // 10s
-    pcb->keep_cnt = TCP_KEEPCNT_DEFAULT;
-
-    NetMgr_OnConnected();
-    return ERR_OK;
-}
+extern osSemaphoreId_t netRxSem;
 
 /* ================= Server Init ================= */
 void TCP_Server_Init(void)
 {
-    struct tcp_pcb *pcb = tcp_new();
-    if (!pcb)
+    if (g_listen)
         return;
 
-    if (tcp_bind(pcb, IP_ADDR_ANY, TCP_Server_PORT) != ERR_OK)
+    if (g_conn_mutex == NULL)
+        g_conn_mutex = osMutexNew(NULL);
+
+    g_listen = netconn_new(NETCONN_TCP);
+    if (!g_listen)
+        return;
+
+    if (netconn_bind(g_listen, IP_ADDR_ANY, TCP_Server_PORT) != ERR_OK)
     {
-        tcp_close(pcb);
+        netconn_delete(g_listen);
+        g_listen = NULL;
         return;
     }
 
-    pcb = tcp_listen(pcb);
-    tcp_accept(pcb, tcp_server_accept);
+    netconn_listen(g_listen);
+    netconn_set_nonblocking(g_listen, 1); // accept éé˜»å¡ï¼Œä¾¿äºä¸ recv äº¤æ›¿è½®è¯¢
+}
+
+static void netconn_close_and_delete(struct netconn *conn)
+{
+    if (!conn)
+        return;
+
+    netconn_close(conn);
+    while (netconn_delete(conn) != ERR_OK)
+        osDelay(10);
+}
+
+void TCP_Server_Restart(void)
+{
+    netconn_close_and_delete(g_listen);
+    g_listen = NULL;
+    TCP_Server_Init();
+}
+
+/* ================= Accept ================= */
+err_t TCP_Server_Accept(struct netconn **newconn)
+{
+    if (!g_listen)
+        return ERR_ARG;
+
+    return netconn_accept(g_listen, newconn); // éé˜»å¡ï¼šæ— è¿æ¥è¿”å› ERR_WOULDBLOCK
+}
+
+/* ================= Recv ================= */
+err_t TCP_Server_Serve(struct netconn *conn)
+{
+    struct netbuf *buf = NULL;
+    err_t err = netconn_recv(conn, &buf);
+
+    if (err != ERR_OK)
+        return err; // ERR_TIMEOUT / ERR_CLSD / ERR_*
+
+    for (struct pbuf *q = buf->p; q != NULL; q = q->next)
+        RB_PutByte_Bulk(&netRecvBuf, (uint8_t *)q->payload, q->len);
+
+    netbuf_delete(buf);
+
+    osSemaphoreRelease(netRxSem); // é€šçŸ¥ TcpParse_Task
+    return ERR_OK;
+}
+
+/* ================= æ¥ç®¡æ–°è¿æ¥ ================= */
+void TCP_Server_SetActive(struct netconn *newconn)
+{
+    if (g_conn_mutex)
+        osMutexAcquire(g_conn_mutex, osWaitForever);
+    g_conn = newconn;
+    if (g_conn_mutex)
+        osMutexRelease(g_conn_mutex);
+
+    netconn_set_recvtimeout(newconn, TCP_RECV_POLL_MS);
+
+    /* å¼€å¯ KeepAliveï¼ˆnetconn æ— ç›´æ¥æ¥å£ï¼Œéœ€è®¿é—®åº•å±‚ tcp_pcbï¼‰ */
+    if (newconn->pcb.tcp != NULL)
+    {
+        newconn->pcb.tcp->so_options |= SOF_KEEPALIVE;
+        newconn->pcb.tcp->keep_idle = TCP_KEEPIDLE_DEFAULT;
+        newconn->pcb.tcp->keep_intvl = TCP_KEEPINTVL_DEFAULT;
+        newconn->pcb.tcp->keep_cnt = TCP_KEEPCNT_DEFAULT;
+    }
+}
+
+/* ================= å…³é—­å½“å‰æ´»åŠ¨è¿æ¥ ================= */
+void TCP_Server_CloseActive(void)
+{
+    if (g_conn_mutex)
+        osMutexAcquire(g_conn_mutex, osWaitForever);
+
+    struct netconn *conn = g_conn;
+    g_conn = NULL;
+    netconn_close_and_delete(conn);
+
+    if (g_conn_mutex)
+        osMutexRelease(g_conn_mutex);
 }
 
 /* ================= Net_Send ================= */
-
-typedef struct
-{
-    struct tcp_pcb *pcb;
-    uint8_t *data;
-    uint16_t len;
-} net_send_ctx_t;
-
-static void net_send_cb(void *arg)
-{
-    net_send_ctx_t *ctx = (net_send_ctx_t *)arg;
-
-    if (ctx && ctx->pcb &&
-        g_session &&
-        g_session->pcb == ctx->pcb &&
-        g_session->connected)
-    {
-        tcp_nagle_disable(ctx->pcb);
-        if (tcp_write(ctx->pcb,
-                      ctx->data,
-                      ctx->len,
-                      TCP_WRITE_FLAG_COPY) == ERR_OK)
-        {
-            tcp_output(ctx->pcb);
-        }
-    }
-
-    if (ctx)
-    {
-        free(ctx->data);
-        free(ctx);
-    }
-}
-
 bool Net_Send(const uint8_t *buf, uint16_t len)
 {
+    err_t err = ERR_ARG;
+
     if (!buf || len == 0)
         return false;
 
-    if (!g_session || !g_session->connected || !g_session->pcb)
-        return false;
+    if (g_conn_mutex)
+        osMutexAcquire(g_conn_mutex, osWaitForever);
 
-    net_send_ctx_t *ctx = malloc(sizeof(net_send_ctx_t));
-    if (!ctx)
-        return false;
+    struct netconn *conn = g_conn;
+    if (conn)
+        err = netconn_write(conn, buf, len, NETCONN_COPY);
 
-    ctx->data = malloc(len);
-    if (!ctx->data)
-    {
-        free(ctx);
-        return false;
-    }
+    if (g_conn_mutex)
+        osMutexRelease(g_conn_mutex);
 
-    memcpy(ctx->data, buf, len);
-    ctx->len = len;
-    ctx->pcb = g_session->pcb;
-
-    if (tcpip_callback(net_send_cb, ctx) != ERR_OK)
-    {
-        free(ctx->data);
-        free(ctx);
-        return false;
-    }
-
-    g_session->last_tx_time = g_ms_tick;
-    return true;
+    return (err == ERR_OK);
 }
 
 void PowerOnIpSet(void)
@@ -233,16 +162,16 @@ void PowerOnIpSet(void)
     uint32_t sn0 = 0;
     NET_Parameter_t net_param_tmp = {0};
     uint8_t IP_CHECK_MSG[6] = "setip";
-    sn0 = *(__IO uint32_t *)(0x1FFF7A10); // »ñÈ¡STM32µÄÎ¨Ò»IDµÄÇ°24Î»×÷ÎªMACµØÖ·ºóÈı×Ö½Ú
-    // MACµØÖ·ÉèÖÃ(¸ßÈı×Ö½Ú¹Ì¶¨Îª:2.0.0,µÍÈı×Ö½ÚÓÃSTM32Î¨Ò»ID)
-    net_param.MAC[0] = 0xD0; // ¸ßÈı×Ö½Ú(IEEE³ÆÖ®Îª×éÖ¯Î¨Ò»ID,OUI)µØÖ·¹Ì¶¨Îª:2.0.0
-    net_param.MAC[1] = 0xE0; // ¸ßÈıÎ»ÊÇÆ»¹ûµçÄÔµÄMACµØÖ·
+    sn0 = *(__IO uint32_t *)(0x1FFF7A10); // è·å–STM32çš„å”¯ä¸€IDçš„å‰24ä½ä½œä¸ºMACåœ°å€åä¸‰å­—èŠ‚
+    // MACåœ°å€è®¾ç½®(é«˜ä¸‰å­—èŠ‚å›ºå®šä¸º:2.0.0,ä½ä¸‰å­—èŠ‚ç”¨STM32å”¯ä¸€ID)
+    net_param.MAC[0] = 0xD0; // é«˜ä¸‰å­—èŠ‚(IEEEç§°ä¹‹ä¸ºç»„ç»‡å”¯ä¸€ID,OUI)åœ°å€å›ºå®šä¸º:2.0.0
+    net_param.MAC[1] = 0xE0; // é«˜ä¸‰ä½æ˜¯è‹¹æœç”µè„‘çš„MACåœ°å€
     net_param.MAC[2] = 0x40;
-    net_param.MAC[3] = (sn0 >> 16) & 0XFF; // µÍÈı×Ö½ÚÓÃSTM32µÄÎ¨Ò»ID
+    net_param.MAC[3] = (sn0 >> 16) & 0XFF; // ä½ä¸‰å­—èŠ‚ç”¨STM32çš„å”¯ä¸€ID
     net_param.MAC[4] = (sn0 >> 8) & 0XFFF;
     net_param.MAC[5] = sn0 & 0XFF;
 
-    // ¸ü¸ÄÎªflash
+    // æ›´æ”¹ä¸ºflash
     W25Q256_Read(W25QXXIPADDR, (uint8_t *)&net_param_tmp, sizeof(NET_Parameter_t));
 
     if (memcmp(net_param_tmp.MAGIC, IP_CHECK_MSG, 5) == 0)

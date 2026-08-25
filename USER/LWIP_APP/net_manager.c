@@ -1,67 +1,74 @@
 #include "net_manager.h"
 #include "RingBuffer.h"
+#include "lwip/netif.h"
 #include "tcp_server.h"
 
 osEventFlagsId_t g_netEvent;
 net_state_t g_netState = NET_STATE_LINK_DOWN;
 
 extern RingBuffer netRecvBuf;
-extern osSemaphoreId_t netRxSem;
+extern struct netif gnetif;
 
-void NetMgr_OnConnected(void)
+static bool netif_link_up(void)
 {
-    g_netState = NET_STATE_CONNECTED;
+    return netif_is_link_up(&gnetif) != 0;
 }
 
 void TCP_Manager_Task(void *argument)
 {
     g_netEvent = osEventFlagsNew(NULL);
+    TCP_Server_Init();
 
     for (;;)
     {
-        uint32_t flags = osEventFlagsWait(
-            g_netEvent,
-            NET_EVT_RX | NET_EVT_CLOSE | NET_EVT_LINK_DOWN | NET_EVT_LINK_UP,
-            osFlagsWaitAny,
-            200);
+        struct netconn *newconn = NULL;
 
-        /* ---------- 物理链路断开 ---------- */
-        if (flags == NET_EVT_LINK_DOWN)
+        /* 1. 检查是否有新连接（accept 非阻塞） */
+        err_t err = TCP_Server_Accept(&newconn);
+        if (err == ERR_OK)
         {
-            g_netState = NET_STATE_LINK_DOWN;
-
-            if (g_session && g_session->pcb)
-                tcp_close(g_session->pcb);
+            /* 新连接建立：踢掉旧连接，接管新连接 */
+            TCP_Server_CloseActive();
+            TCP_Server_SetActive(newconn);
+            g_netState = NET_STATE_CONNECTED;
+            continue;
+        }
+        if (err != ERR_WOULDBLOCK)
+        {
+            /* 监听连接异常：重建监听 */
+            TCP_Server_Restart();
+            osDelay(100);
+            continue;
         }
 
-        /* ---------- 物理链路恢复 ---------- */
-        if (flags == NET_EVT_LINK_UP)
+        /* 2. 无新连接：服务当前活动连接（单次 recv，超时用于轮询链路） */
+        if (g_conn)
         {
-            if (g_netState == NET_STATE_LINK_DOWN)
+            err = TCP_Server_Serve(g_conn);
+            if (err == ERR_OK)
+                continue;
+
+            if (err == ERR_TIMEOUT)
             {
-                g_netState = NET_STATE_WAIT_ACCEPT;
-                TCP_Server_Init();
-                RB_SkipBytes(&netRecvBuf, RB_GetAvailable(&netRecvBuf)); // 清空接收缓冲区
+                if (!netif_link_up())
+                {
+                    TCP_Server_CloseActive();
+                    RB_SkipBytes(&netRecvBuf, RB_GetAvailable(&netRecvBuf));
+                    g_netState = NET_STATE_LINK_DOWN;
+                }
+                continue;
             }
+
+            /* 连接关闭/错误 */
+            TCP_Server_CloseActive();
+            RB_SkipBytes(&netRecvBuf, RB_GetAvailable(&netRecvBuf));
+            g_netState = netif_link_up() ? NET_STATE_WAIT_ACCEPT : NET_STATE_LINK_DOWN;
+            continue;
         }
 
-        /* ---------- 连接被动断开 ---------- */
-        if (flags == NET_EVT_CLOSE)
-        {
-            if (g_netState == NET_STATE_CONNECTED)
-            {
-                RB_SkipBytes(&netRecvBuf, RB_GetAvailable(&netRecvBuf)); // 清空接收缓冲区
-                g_netState = NET_STATE_WAIT_ACCEPT;
-            }
-        }
-
-        /* ---------- 接收数据 ---------- */
-        if (flags == NET_EVT_RX)
-        {
-            if (g_netState == NET_STATE_CONNECTED)
-                osSemaphoreRelease(netRxSem);
-        }
-
+        /* 3. 空闲：轮询链路状态 */
+        if (netif_link_up() && g_netState == NET_STATE_LINK_DOWN)
+            g_netState = NET_STATE_WAIT_ACCEPT;
         osDelay(10);
     }
 }

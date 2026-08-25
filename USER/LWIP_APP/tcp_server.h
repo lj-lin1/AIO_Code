@@ -1,11 +1,11 @@
 #ifndef TCP_SERVER_H
 #define TCP_SERVER_H
 
-#include "lwip/tcp.h"
+#include "lwip/api.h"
 #include <stdbool.h>
 #include <stdint.h>
 
-/*********************¿ª·¢°åip¼°MAC¶¨Òå*****************************/
+/*********************å¼€å‘æ¿ipåŠMACå®šä¹‰*****************************/
 typedef struct __attribute__((packed)) {
     uint8_t MAGIC[6];
     uint8_t IP[4];
@@ -17,26 +17,23 @@ typedef struct __attribute__((packed)) {
 
 extern NET_Parameter_t net_param;
 
-#define IMT407G_IP       net_param.IP[0], net_param.IP[1], net_param.IP[2], net_param.IP[3]                       // ¿ª·¢°åip
-#define IMT407G_NETMASK  net_param.NETMASK[0], net_param.NETMASK[1], net_param.NETMASK[2], net_param.NETMASK[3]   // ¿ª·¢°å×ÓÍøÑÚÂë
-#define IMT407G_WG       net_param.WG[0], net_param.WG[1], net_param.WG[2], net_param.WG[3]                       // ¿ª·¢°å×ÓÍø¹Ø
-#define IMT407G_MAC_ADDR net_param.MAC[0], net_param.MAC[1], net_param.MAC[3], net_param.MAC[4], net_param.MAC[5] // ¿ª·¢°åMACµØÖ·
+#define IMT407G_IP       net_param.IP[0], net_param.IP[1], net_param.IP[2], net_param.IP[3]                       // å¼€å‘æ¿ip
+#define IMT407G_NETMASK  net_param.NETMASK[0], net_param.NETMASK[1], net_param.NETMASK[2], net_param.NETMASK[3]   // å¼€å‘æ¿å­ç½‘æ©ç 
+#define IMT407G_WG       net_param.WG[0], net_param.WG[1], net_param.WG[2], net_param.WG[3]                       // å¼€å‘æ¿å­ç½‘å…³
+#define IMT407G_MAC_ADDR net_param.MAC[0], net_param.MAC[1], net_param.MAC[3], net_param.MAC[4], net_param.MAC[5] // å¼€å‘æ¿MACåœ°å€
 #define TCP_Server_PORT  net_param.PORT
 
-typedef struct
-{
-    struct tcp_pcb *pcb;
-    uint32_t last_rx_time;
-    uint32_t last_tx_time;
-    bool connected;
-} tcp_session_t;
+/* å½“å‰æ´»åŠ¨è¿æ¥ï¼ˆå•è¿æ¥ï¼‰ï¼ŒNULL è¡¨ç¤ºæ— è¿æ¥ */
+extern struct netconn *g_conn;
 
-/* TCP Server ½Ó¿Ú */
-void TCP_Server_Init(void);
-bool Net_Send(const uint8_t *buf, uint16_t len);
-
-/* µ±Ç°»á»°£¨Ö»¶Á£© */
-extern tcp_session_t *g_session;
+/* TCP Server æ¥å£ */
+void  TCP_Server_Init(void);                              // åˆ›å»ºç›‘å¬ netconnï¼ˆå¹‚ç­‰ï¼‰
+void  TCP_Server_Restart(void);                           // å…³é—­ç›‘å¬å¹¶é‡å»º
+err_t TCP_Server_Accept(struct netconn **newconn);        // é˜»å¡å¸¦è¶…æ—¶ accept
+err_t TCP_Server_Serve(struct netconn *conn);             // å•æ¬¡ recvï¼šERR_OK/ERR_TIMEOUT/ERR_CLSD
+void  TCP_Server_SetActive(struct netconn *newconn);      // æ¥ç®¡æ–°è¿æ¥ï¼ˆåŠ é”èµ‹å€¼ + è®¾ç½®æ”¶å‘è¶…æ—¶ï¼‰
+void  TCP_Server_CloseActive(void);                       // å…³é—­å¹¶åˆ é™¤å½“å‰æ´»åŠ¨è¿æ¥
+bool  Net_Send(const uint8_t *buf, uint16_t len);
 
 void PowerOnIpSet(void);
 
