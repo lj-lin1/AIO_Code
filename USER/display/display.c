@@ -304,7 +304,7 @@ void Display_Task(void *argument)
     __HAL_DBGMCU_FREEZE_TIM3();
     __HAL_DBGMCU_FREEZE_TIM4();
 
-    light_level = 1;
+    light_level = 7;
     init_hub75();
     memset(pixel_map, 0, sizeof(pixel_map));
     memset(hub75_buff, 0, sizeof(hub75_buff));
