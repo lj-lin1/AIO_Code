@@ -81,6 +81,7 @@ OE      GND
 extern uint8_t fontColor;
 extern uint8_t fontSize;
 extern uint8_t fontType;
+extern uint8_t font_align;
 
 void init_hub75(void);
 

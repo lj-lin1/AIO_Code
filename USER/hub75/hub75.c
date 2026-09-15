@@ -6,6 +6,7 @@
 uint8_t fontColor = red;
 uint8_t fontSize = font_16;
 uint8_t fontType = font_ht;
+uint8_t font_align = align_left;
 
 void init_hub75(void)
 {

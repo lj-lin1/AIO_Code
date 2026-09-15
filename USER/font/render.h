@@ -67,6 +67,13 @@ typedef enum {
     white,
 } DispColor_t;
 
+// 对齐方式定义
+typedef enum {
+    align_left = 0, // 靠左显示
+    align_center,   // 居中显示
+    align_right,    // 靠右显示
+} DispAlign_t;
+
 // 字样
 typedef struct {
     uint8_t FuncFlag[9];
@@ -81,7 +88,7 @@ extern uint16_t max_display_len;
 
 void Disp_Fill(DispColor_t color, uint32_t start_y);
 
-void RenderString(uint32_t start_x, uint32_t start_y, const uint8_t *p_text, uint32_t text_len, DispColor_t color, FontSize_t font_size, FontType_t font_type, bool line_break);
+void RenderString(uint32_t start_x, uint32_t start_y, const uint8_t *p_text, uint32_t text_len, DispColor_t color, FontSize_t font_size, FontType_t font_type, bool line_break, DispAlign_t align);
 
 void RenderChar(const uint8_t *p_text, uint16_t *x, uint16_t *y, FontSize_t font_size, FontType_t font_type, bool mode, bool line_break, DispColor_t color);
 

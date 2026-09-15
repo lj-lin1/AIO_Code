@@ -304,14 +304,14 @@ void Display_Task(void *argument)
     __HAL_DBGMCU_FREEZE_TIM3();
     __HAL_DBGMCU_FREEZE_TIM4();
 
-    light_level = 7;
+    font_align = align_left;
     init_hub75();
     memset(pixel_map, 0, sizeof(pixel_map));
     memset(hub75_buff, 0, sizeof(hub75_buff));
     HAL_TIM_Base_Start_IT(&htim3);
     HAL_TIM_Base_Start_IT(&htim4);
 
-    RenderString(0, 0, (uint8_t *)"欢迎行驶_高速公路_祝您旅途愉快", strlen("欢迎行驶_高速公路_祝您旅途愉快"), green, func.ft_size, func.ft_type, true);
+    RenderString(0, 0, (uint8_t *)"欢迎行驶_高速公路_祝您旅途愉快", strlen("欢迎行驶_高速公路_祝您旅途愉快"), green, func.ft_size, func.ft_type, true, align_left);
     TxVoce((uint8_t *)"欢迎行驶 高速公路 祝您旅途愉快", strlen("欢迎行驶 高速公路 祝您旅途愉快"));
 
     convert_pixelmap();

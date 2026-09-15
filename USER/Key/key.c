@@ -47,7 +47,7 @@ void TestKey_Task(void *argument)
         else if (test_cnt == 3)
             Disp_Fill(yellow, 0);
         else if (test_cnt == 4)
-            RenderString(0, 0, product_code, strlen((char *)product_code), green, font_20, font_ht, true);
+            RenderString(0, 0, product_code, strlen((char *)product_code), green, font_20, font_ht, true, align_left);
         else
             break;
     }
@@ -57,7 +57,7 @@ void TestKey_Task(void *argument)
         if (osSemaphoreAcquire(test_semaphore, 10) == osOK)
             NVIC_SystemReset();
 
-        RenderString(0, 0, (uint8_t *)testDisBuf[testDisPlayCnt], 240, tempColor, tempSize, tempType, true);
+        RenderString(0, 0, (uint8_t *)testDisBuf[testDisPlayCnt], 240, tempColor, tempSize, tempType, true, align_left);
         testDisPlayCnt++;
         if (testDisPlayCnt >= 11)
         {

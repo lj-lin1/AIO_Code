@@ -88,6 +88,7 @@ void Disp_Fill(DispColor_t color, uint32_t start_y)
                 pixel_map[i] = color;
             }
         }
+        break;
         case font_16: {
             for (uint32_t i = row_offset; i < row_offset + (font16 * SCREEN_PIXEL_ROW); i++)
             {
@@ -115,6 +116,7 @@ void Disp_Fill(DispColor_t color, uint32_t start_y)
                 pixel_map[i] = color;
             }
         }
+        break;
         default: {
             for (uint32_t i = 0; i < DISRAM_SIZE; i++)
             {
@@ -144,6 +146,109 @@ static inline bool IsGBK(uint8_t high, uint8_t low)
 }
 
 /**
+ * @brief 单个字符的像素宽度（与 RenderChar 的 CHAR_WEIGHT 保持一致）
+ *
+ * @param font_size 字号选择
+ * @param mode ASCII码/GBK码选择
+ * @return uint16_t 该字符占用的像素列数
+ */
+static inline uint16_t FontCharWidth(FontSize_t font_size, bool mode)
+{
+    return Font_Height_Table[font_size] / (2 - mode);
+}
+
+/**
+ * @brief 计算一段文字的水平起始坐标
+ *
+ * @param width 本段像素宽度
+ * @param left 显示区左边界
+ * @param right 显示区右边界
+ * @param align 对齐方式
+ * @return uint16_t 起始横坐标
+ */
+static inline uint16_t AlignStart(uint16_t width, uint16_t left, uint16_t right, DispAlign_t align)
+{
+    uint16_t area = right - left;
+
+    if (width > area)
+    { // 理论上不会发生，兜底按左边界处理
+        return left;
+    }
+
+    switch (align)
+    {
+    case align_center:
+        return (uint16_t)(left + ((area - width) / 2));
+    case align_right:
+        return (uint16_t)(right - width);
+    default:
+        return left;
+    }
+}
+
+/**
+ * @brief 测量一个物理行（到换行符、显示区边界或串尾为止）
+ *
+ * @param p_text 字符串指针
+ * @param text_len 剩余字节数
+ * @param left 显示区左边界
+ * @param right 显示区右边界
+ * @param font_size 字号选择
+ * @param line_break 是否把 '_'、'\n' 当作换行符
+ * @param used 输出：本段占用的字节数（不含换行符）
+ * @param stopped_by_break 输出：本段是否被换行符结束
+ * @return uint16_t 本段像素宽度
+ */
+static uint16_t MeasureSegment(const uint8_t *p_text, uint32_t text_len, uint16_t left, uint16_t right, FontSize_t font_size, bool line_break, uint32_t *used, bool *stopped_by_break)
+{
+    uint32_t i = 0;
+    uint16_t width = 0;
+    uint16_t area = right - left;
+
+    *stopped_by_break = false;
+
+    while (i < text_len)
+    {
+        bool mode;
+        uint8_t step;
+
+        if (line_break && ((p_text[i] == '\n') || (p_text[i] == '_')))
+        { // 换行符，本段到此为止
+            *stopped_by_break = true;
+            break;
+        }
+
+        if (p_text[i] >= 0x20 && p_text[i] <= 0x7F)
+        { // 判断是否为ASCII
+            mode = false;
+            step = 1;
+        }
+        else if (((i + 1) < text_len) && IsGBK(p_text[i], p_text[i + 1]))
+        { // 判断是否为GBK
+            mode = true;
+            step = 2;
+        }
+        else
+        {
+            i++; // 容错处理
+            continue;
+        }
+
+        if ((width + FontCharWidth(font_size, mode)) > area)
+        { // 显示区放不下这个字符，本段到此为止
+            break;
+        }
+
+        width += FontCharWidth(font_size, mode);
+        i += step;
+    }
+
+    *used = i;
+
+    return width;
+}
+
+/**
  * @brief 在屏幕上渲染字符串（支持中英文混排及换行）
  *
  * @param start_x 起始横坐标
@@ -154,8 +259,9 @@ static inline bool IsGBK(uint8_t high, uint8_t low)
  * @param font_size 字号选择
  * @param font_type 字型选择
  * @param line_break 是否自动换行
+ * @param align 对齐方式：靠左(start_x 作为左边界)，居中/靠右按整屏对齐
  */
-void RenderString(uint32_t start_x, uint32_t start_y, const uint8_t *p_text, uint32_t text_len, DispColor_t color, FontSize_t font_size, FontType_t font_type, bool line_break)
+void RenderString(uint32_t start_x, uint32_t start_y, const uint8_t *p_text, uint32_t text_len, DispColor_t color, FontSize_t font_size, FontType_t font_type, bool line_break, DispAlign_t align)
 {
     uint16_t cur_x = start_x;
     uint16_t cur_y = start_y;
@@ -176,40 +282,71 @@ void RenderString(uint32_t start_x, uint32_t start_y, const uint8_t *p_text, uin
     else
         Disp_Fill(black, cur_y);
 
-    uint16_t i = 0;
+    // 靠左显示时 start_x 作为左边界，居中/靠右显示时 start_x 不参与，按整屏对齐
+    const uint16_t area_left = (align == align_left) ? (uint16_t)start_x : 0;
+    const uint16_t area_right = SCREEN_PIXEL_ROW;
+    const uint16_t line_height = Font_Height_Table[font_size];
+
+    uint32_t i = 0;
+
     while (i < text_len)
     {
         // 全屏边界检测
-        if (SCREEN_PIXEL_COL - cur_y < Font_Height_Table[font_size])
+        if (SCREEN_PIXEL_COL - cur_y < line_height)
         {
             break;
         }
-        // "_" 和 "\n" 换行
-        if (i + 1 <= text_len)
-        {
-            if (((p_text[i] == '\n') || (p_text[i] == '_')) && line_break)
-            {
-                cur_x = 0;
-                cur_y += Font_Height_Table[font_size];
-                i += 1;
-                continue;
-            }
+
+        // 先测量本物理行的像素宽度，再按对齐方式决定这一行的起点
+        uint32_t used = 0;
+        bool stopped_by_break = false;
+        uint16_t line_width = MeasureSegment(&p_text[i], text_len - i, area_left, area_right, font_size, line_break, &used, &stopped_by_break);
+
+        if ((used == 0) && !stopped_by_break)
+        { // 显示区连一个字符都放不下，直接结束，避免原地打转
+            break;
         }
 
-        if (p_text[i] >= 0x20 && p_text[i] <= 0x7F)
-        { // 判断是否为ASCII
-            RenderChar(&p_text[i], &cur_x, &cur_y, font_size, font_type, false, line_break, color);
+        cur_x = AlignStart(line_width, area_left, area_right, align);
+
+        uint32_t line_end = i + used;
+        while (i < line_end)
+        {
+            bool mode;
+            uint8_t step;
+
+            if (p_text[i] >= 0x20 && p_text[i] <= 0x7F)
+            { // 判断是否为ASCII
+                mode = false;
+                step = 1;
+            }
+            else if (((i + 1) < text_len) && IsGBK(p_text[i], p_text[i + 1]))
+            { // 判断是否为GBK
+                mode = true;
+                step = 2;
+            }
+            else
+            {
+                i++; // 容错处理
+                continue;
+            }
+
+            // 折行已由上方测量统一处理，这里只负责把字符点阵写进显存
+            RenderChar(&p_text[i], &cur_x, &cur_y, font_size, font_type, mode, false, color);
+            i += step;
+        }
+
+        if (stopped_by_break)
+        { // 换行符：吃掉该字节，进入下一行
             i += 1;
         }
-        else if (IsGBK(p_text[i], p_text[i + 1]))
-        { // 判断是否为GBK
-            RenderChar(&p_text[i], &cur_x, &cur_y, font_size, font_type, true, line_break, color);
-            i += 2;
+        else if (!line_break)
+        { // 单行显示：超出显示区的部分已截断，不再产生新的物理行
+            break;
         }
-        else
-        {
-            i++; // 容错处理
-        }
+
+        cur_x = area_left;
+        cur_y += line_height;
     }
 
     // 标记画面已更新，等待底层扫描刷新
@@ -426,7 +563,7 @@ void PowerOnFuncSet(void)
         memcpy(func.FuncFlag, font_flag, 9);
         func.ft_size = font_16;
         func.ft_type = font_ht;
-        func.ft_light = 4;
+        func.ft_light = 7;
 
         W25Q256_WriteAutoErase(W25QXXFUNC, (uint8_t *)&func, sizeof(_Func));
     }

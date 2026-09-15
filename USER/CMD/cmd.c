@@ -74,6 +74,8 @@ uint8_t xorCheck(uint8_t *buf, uint16_t len)
  */
 void cmd_disPlayAll_ctrl(uint8_t *inbuf, uint16_t len)
 {
+    font_align = inbuf[3]; // 字体样式
+
     u8 ZTColor = 1;
     if (inbuf[6] <= 2) // 判断字体颜色
     {
@@ -109,11 +111,11 @@ void cmd_disPlayAll_ctrl(uint8_t *inbuf, uint16_t len)
 
     if (inbuf[4] == 0x00) // 全屏
     {
-        RenderString(0, 0, &inbuf[7], len - 9, (DispColor_t)fontColor, (FontSize_t)fontSize, (FontType_t)func.ft_type, true);
+        RenderString(0, 0, &inbuf[7], len - 9, (DispColor_t)fontColor, (FontSize_t)fontSize, (FontType_t)func.ft_type, true, (DispAlign_t)font_align);
     }
     else if (inbuf[4] <= 17) // 单行
     {
-        RenderString(0, (inbuf[4] - 1) * row_offset, &inbuf[7], len - 9, (DispColor_t)fontColor, (FontSize_t)fontSize, (FontType_t)func.ft_type, false);
+        RenderString(0, (inbuf[4] - 1) * row_offset, &inbuf[7], len - 9, (DispColor_t)fontColor, (FontSize_t)fontSize, (FontType_t)func.ft_type, false, (DispAlign_t)font_align);
     }
     cmdnack(inbuf, len);
 }
