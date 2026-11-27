@@ -5,8 +5,16 @@
 #include <stdbool.h>
 #include "cmsis_os2.h"
 
-extern osSemaphoreId_t test_semaphore;
+typedef struct
+{
+    volatile uint8_t cnt;
+    volatile uint32_t time;
+    volatile uint32_t now_time;
+} Key_Info_t;
 
-void TestKey_Task(void *argument);
+extern Key_Info_t key_info;
+extern uint8_t key_light_count;
+
+void Key_Task(void *argument);
 
 #endif // !BSP_KEY_KEY_H

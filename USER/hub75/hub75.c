@@ -1,7 +1,9 @@
 #include "hub75.h"
 #include "display.h"
+#include "key.h"
 #include "main.h"
 #include "render.h"
+#include "w25qxx.h"
 
 uint8_t fontColor = red;
 uint8_t fontSize = font_16;
@@ -28,4 +30,35 @@ void init_hub75(void)
     LED_R2 = 0;
     LED_G2 = 0;
     LED_B2 = 0;
+}
+
+_Func func = {
+    .ft_size = font_14,
+    .ft_type = font_fs,
+    .ft_light = 4,
+};
+
+void PowerOnFuncSet(void)
+{
+    uint8_t font_flag[9] = "setfont";
+    _Func temp_buf = {0};
+
+    W25Q256_Read(W25QXXFUNC, (uint8_t *)&temp_buf, sizeof(_Func));
+
+    if (memcmp(temp_buf.FuncFlag, font_flag, 8) == 0)
+    {
+        func = temp_buf;
+    }
+    else
+    {
+        memcpy(func.FuncFlag, font_flag, 9);
+        func.ft_size = font_16;
+        func.ft_type = font_ht;
+        func.ft_light = 7;
+
+        W25Q256_WriteAutoErase(W25QXXFUNC, (uint8_t *)&func, sizeof(_Func));
+    }
+
+    light_level = func.ft_light;
+    key_light_count = light_level;
 }

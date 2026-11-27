@@ -53,7 +53,7 @@ All threads are created in `Core/Src/freertos.c`. Key tasks and their relationsh
 - **RS232_Task** (`osPriorityRealtime5`): RS232 serial protocol handling.
 - **Iap_Task** (`osPriorityRealtime5`): In-Application Programming — handles firmware update frames over UDP.
 - **IOCtrl_Task** (`osPriorityLow2`): GP input/output/switch management (USER/IOCtrl/).
-- **TestKey_Task** (`osPriorityLow2`): Physical key/button input (USER/Key/).
+- **Key_Task** (`osPriorityLow2`): Physical key/button input (USER/Key/).
 
 Network tasks are created in `StartDefaultTask` after `MX_LWIP_Init()` — the LwIP stack must be initialized before any socket usage.
 

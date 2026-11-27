@@ -25,7 +25,7 @@ static uint8_t g_connecting_in_progress = 0; /* 防止重复调用 netconn_conne
 static uint32_t g_stateTick = 0;
 
 #define CONNECT_TIMEOUT_MS 5000 /* 连接超时 5秒 */
-#define RECONNECT_INTERVAL_MS 1000
+#define RECONNECT_INTERVAL_MS 3000
 
 typedef enum
 {
@@ -57,6 +57,31 @@ static void client_close(void)
         netconn_delete(g_clientConn);
         g_clientConn = NULL;
     }
+}
+
+/**
+ * @brief 查询异步 connect 的结果
+ *
+ * lwIP 的非阻塞 connect 没有"成功"通知（do_connected() 只把 conn->state 复位成
+ * NETCONN_NONE，不写任何 err），失败则通过 err_tcp() 存进 conn->pending_err 并把
+ * pcb 释放。所以只能靠下面三点自己判断：
+ *   1. netconn_err() 非 ERR_OK  -> 失败（err_tcp 存下的错误，读取后自动清零）
+ *   2. conn->pcb.tcp == NULL    -> 失败（pcb 已被 err_tcp 释放）
+ *   3. conn->state == NETCONN_NONE -> 成功（do_connected 已把 CONNECT 复位）
+ *
+ * @return 1=已建立  0=握手中  -1=失败
+ */
+static int client_connect_poll(struct netconn *conn)
+{
+    if (conn == NULL)
+        return -1;
+    if (netconn_err(conn) != ERR_OK)
+        return -1;
+    if (conn->pcb.tcp == NULL)
+        return -1;
+    if (conn->state == NETCONN_NONE)
+        return 1;
+    return 0;
 }
 
 void TCP_Client_init(void)
@@ -97,6 +122,7 @@ bool TCP_Client_Send(const uint8_t *buf, uint16_t len)
 
 void TCP_Client_Task(void *argument)
 {
+    osDelay(500);
     g_clientEvent = osEventFlagsNew(NULL);
 
     uint8_t oe_en = 0;
@@ -136,6 +162,12 @@ void TCP_Client_Task(void *argument)
             client_close();
             g_clientstate = CLIENT_STATE_RECONNECT_WAIT;
             g_stateTick = osKernelGetTickCount();
+            if (oe_en)
+            {
+                oe_en = 0;
+                Close_OEH();
+                Close_OCH();
+            }
         }
 
         /* ---------- 状态机 ---------- */
@@ -149,46 +181,51 @@ void TCP_Client_Task(void *argument)
                 break;
             }
 
-            /* 仅在第一次进入此状态时调用 netconn_connect */
+            /* 仅在第一次进入此状态时发起 netconn_connect */
             if (!g_connecting_in_progress)
             {
                 ip_addr_t ip;
                 memcpy(&ip, &g_server_ip, sizeof(ip_addr_t));
 
+                /* 只为这一次 connect 临时打开非阻塞 */
+                netconn_set_nonblocking(g_clientConn, 1);
                 err_t err = netconn_connect(g_clientConn, &ip, g_server_port);
-                if (err == ERR_OK)
+                netconn_set_nonblocking(g_clientConn, 0);
+
+                /* 从真正发起连接的时刻开始计时 */
+                g_stateTick = osKernelGetTickCount();
+
+                if (err != ERR_OK && err != ERR_INPROGRESS)
                 {
-                    g_clientstate = CLIENT_STATE_CONNECTED;
-                    g_connecting_in_progress = 0;
-                    osEventFlagsSet(g_clientEvent, NET_EVT_CLIENT_CONNECTED);
-                    if (!oe_en)
-                    {
-                        oe_en = 1;
-                        Open_OCH();
-                        Open_OEH();
-                    }
-                }
-                else if (err == ERR_INPROGRESS || err == ERR_WOULDBLOCK)
-                {
-                    /* 连接正在进行中，标记为进行中状态 */
-                    g_connecting_in_progress = 1;
-                }
-                else
-                {
-                    /* 连接失败 */
-                    netconn_delete(g_clientConn);
-                    g_clientConn = NULL;
+                    /* 立即失败：ERR_MEM / ERR_RTE / ERR_USE / ERR_ISCONN ... */
+                    client_close();
                     g_connecting_in_progress = 0;
                     g_clientstate = CLIENT_STATE_RECONNECT_WAIT;
                     g_stateTick = osKernelGetTickCount();
+                    break;
                 }
+
+                /* ERR_INPROGRESS(-5)：握手已在后台发起，结果下一轮再查 */
+                g_connecting_in_progress = 1;
             }
 
-            /* 检查连接超时 */
-            if (osKernelGetTickCount() - g_stateTick > CONNECT_TIMEOUT_MS)
+            /* 轮询握手结果（成功/失败都不会再回来改 err，只能自己查） */
+            switch (client_connect_poll(g_clientConn))
             {
-                netconn_delete(g_clientConn);
-                g_clientConn = NULL;
+            case 1: /* 握手完成 */
+                g_connecting_in_progress = 0;
+                g_clientstate = CLIENT_STATE_CONNECTED;
+                g_stateTick = osKernelGetTickCount();
+                osEventFlagsSet(g_clientEvent, NET_EVT_CLIENT_CONNECTED);
+                if (!oe_en)
+                {
+                    oe_en = 1;
+                    Open_OEH();
+                }
+                break;
+
+            case -1:            /* 握手失败（RST / SYN 重传耗尽 / 被释放） */
+                client_close(); /* 异步连接中 delete 是安全的 */
                 g_connecting_in_progress = 0;
                 g_clientstate = CLIENT_STATE_RECONNECT_WAIT;
                 g_stateTick = osKernelGetTickCount();
@@ -198,6 +235,23 @@ void TCP_Client_Task(void *argument)
                     Close_OEH();
                     Close_OCH();
                 }
+                break;
+
+            default: /* 仍在握手：真正的超时保护 */
+                if (osKernelGetTickCount() - g_stateTick > CONNECT_TIMEOUT_MS)
+                {
+                    client_close();
+                    g_connecting_in_progress = 0;
+                    g_clientstate = CLIENT_STATE_RECONNECT_WAIT;
+                    g_stateTick = osKernelGetTickCount();
+                    if (oe_en)
+                    {
+                        oe_en = 0;
+                        Close_OEH();
+                        Close_OCH();
+                    }
+                }
+                break;
             }
             break;
 
@@ -232,6 +286,12 @@ void TCP_Client_Task(void *argument)
                     client_close();
                     g_clientstate = CLIENT_STATE_RECONNECT_WAIT;
                     g_stateTick = osKernelGetTickCount();
+                    if (oe_en)
+                    {
+                        oe_en = 0;
+                        Close_OEH();
+                        Close_OCH();
+                    }
                     osEventFlagsSet(g_clientEvent, NET_EVT_CLIENT_DISCONNECTED);
                 }
                 else

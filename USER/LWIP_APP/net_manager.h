@@ -23,6 +23,8 @@
 #define NET_EVT_CLIENT_CONNECTED    (1U << 7)
 #define NET_EVT_CLIENT_DISCONNECTED (1U << 8)
 
+extern uint8_t F407_MAC[];
+
 void PowerOnIpSet(void);
 void PowerOnDevSet(void);
 

@@ -8,18 +8,16 @@ extern osEventFlagsId_t g_clientEvent;
 
 extern RingBuffer clientRecvBuf;
 
-/* ================= �ӿ� ================= */
-/* ��ʼ�� */
+/* ================= API ================= */
 void TCP_Client_init(void);
 
-/* ���� */
 void TCP_Client_Task(void *argument);
 
-/* ���ƽӿڣ�����client���ݸı䣩 */
+/* 解耦后，客户端的数据被修改了 */
 void TCP_Client_RequestReconfig(void);
 
 /**
- * @brief ���÷�������Ϣ������ģ����ã�
+ * @brief 主要解耦信息模块模板化的
  */
 void TCP_Client_SetServer(uint8_t ip1, uint8_t ip2, uint8_t ip3, uint8_t ip4, uint16_t port);
 

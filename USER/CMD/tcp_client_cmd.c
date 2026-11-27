@@ -20,6 +20,10 @@ osSemaphoreId_t clientRxSem;
 osEventFlagsId_t _0EH_evnet;
 osEventFlagsId_t _0CH_evnet;
 
+static volatile uint8_t c0_flag = 0;     // ç”¨äºæ£€æµ‹æœåŠ¡ç«¯æ˜¯å¦å…³é—­
+static volatile uint8_t c0_err_cont = 0; // ç”¨äºæ£€æµ‹æœåŠ¡ç«¯æ˜¯å¦å…³é—­
+#define C0_ERR_MAX 3
+
 typedef void (*TcpCli_Cmd)(uint8_t *, uint16_t);
 
 enum
@@ -42,7 +46,7 @@ static void SetSeq(uint8_t seq)
 }
 
 #define CRC_POLYNOM 0x8408
-// init_crc Îª¼ÆËãcrc ³õÊ¼Öµ£¬¸ù¾İĞ­Òé£¬¸ÃÖµÎªFFFFH
+// init_crc ä¸ºè®¡ç®—crc åˆå§‹å€¼ï¼Œæ ¹æ®åè®®ï¼Œè¯¥å€¼ä¸ºFFFFH
 static uint16_t Calc_Crc16(uint16_t init_crc, uint8_t *crc_data, uint16_t len)
 {
     uint16_t crc = init_crc, cnt, k;
@@ -84,7 +88,7 @@ static void C_Cmd_Send(uint8_t *buf, uint16_t len)
     TCP_Client_Send((uint8_t *)send_data, len + sizeof(LEIS_CMD_t) + 2);
 }
 
-/**************  0CH£ºÉÏ±¨  *************/
+/**************  0CHï¼šä¸ŠæŠ¥  *************/
 osThreadId_t Cmd_0CH_TaskHandle;
 const osThreadAttr_t Cmd_0CH_Task_attributes = {
     .name = "Cmd_0CH_TasksTask",
@@ -111,6 +115,7 @@ void Cmd_0CH_Task(void *argument)
     for (;;)
     {
         osEventFlagsWait(_0CH_evnet, Start_task, osFlagsWaitAny, osWaitForever);
+        c0_err_cont = 0;
         for (;;)
         {
             memset(&send_f, 0, sizeof(Cmd_0CH_t));
@@ -119,8 +124,8 @@ void Cmd_0CH_Task(void *argument)
             memcpy(send_f.LaneHex, AIO_Parameter.LaneHex, sizeof(send_f.LaneHex));
             memcpy(send_f.CertificationInfo, AIO_Parameter.Certificationinfo, sizeof(send_f.CertificationInfo));
             send_f.RunningTime = htonl((HAL_GetTick() / 1000) & 0xFFFFFFFF);
-            send_f.RunningStatus = 0x00; // 0x00 Õı³£ 0x01 Òì³£
-            send_f.ConnectStatus = 0x00; // 0x00 Õı³£ 0x01 Òì³£
+            send_f.RunningStatus = 0x00; // 0x00 æ­£å¸¸ 0x01 å¼‚å¸¸
+            send_f.ConnectStatus = 0x00; // 0x00 æ­£å¸¸ 0x01 å¼‚å¸¸
             send_f.DeviceNum = AIO_DEVICE_NUM;
 
             send_f.Dev[E4].devtype = AIO_Device.Dev[E4].DeviceType;
@@ -131,7 +136,7 @@ void Cmd_0CH_Task(void *argument)
             send_f.Dev[E6].devtype = AIO_Device.Dev[E6].DeviceType;
             send_f.Dev[E6].devindex = AIO_Device.Dev[E6].DeviceIndex;
             send_f.Dev[E6].devstatus = 0x00;
-            send_f.Dev[E6].devnowstatus = 0x01; // ¿ªÆô
+            send_f.Dev[E6].devnowstatus = 0x01; // å¼€å¯
 
             send_f.Dev[E7].devtype = AIO_Device.Dev[E7].DeviceType;
             send_f.Dev[E7].devindex = AIO_Device.Dev[E7].DeviceIndex;
@@ -148,24 +153,37 @@ void Cmd_0CH_Task(void *argument)
             send_f.Dev[F4].devstatus = 0x00;
             send_f.Dev[F4].devnowstatus = 0x00;
 
+            c0_flag = 0;
             C_Cmd_Send((uint8_t *)&send_f, sizeof(Cmd_0CH_t));
 
-            flags = osEventFlagsWait(_0CH_evnet, Close_task, osFlagsWaitAny, 4000);
+            flags = osEventFlagsWait(_0CH_evnet, Close_task, osFlagsWaitAny, 4500);
 
             if (flags == Close_task)
                 break;
 
             if (flags == osFlagsErrorTimeout)
             {
+                if (c0_flag == 0)
+                {
+                    if (++c0_err_cont >= C0_ERR_MAX)
+                    {
+                        c0_err_cont = 0;
+                        TCP_Client_RequestReconfig();
+                    }
+                }
+                else
+                {
+                    c0_err_cont = 0;
+                }
                 continue;
             }
             osDelay(100);
         }
-        osDelay(500);
+        osDelay(200);
     }
 }
 
-/**************  0EH£ºÉè±¸ÑéÖ¤  *************/
+/**************  0EHï¼šè®¾å¤‡éªŒè¯  *************/
 osThreadId_t Cmd_0EH_TaskHandle;
 const osThreadAttr_t Cmd_0EH_Task_attributes = {
     .name = "Cmd_0EH_TasksTask",
@@ -218,7 +236,7 @@ void Cmd_0EH_Task(void *argument)
 
             C_Cmd_Send((uint8_t *)&send_f, sizeof(Cmd_0EH_t));
 
-            flags = osEventFlagsWait(_0EH_evnet, Close_task, osFlagsWaitAny, 3 * 60 * 1000);
+            flags = osEventFlagsWait(_0EH_evnet, Close_task, osFlagsWaitAny, 2500);
 
             if (flags == Close_task)
                 break;
@@ -233,24 +251,25 @@ void Cmd_0EH_Task(void *argument)
     }
 }
 
-/**************  ½ÓÊÕÊı¾İ½âÎö  *************/
+/**************  æ¥æ”¶æ•°æ®è§£æ  *************/
 static void Cmd_00H_Test(uint8_t *inbuf, uint16_t len)
 {
 }
 
-/* C0:ÉÏ±¨»Ø¸´ */
+/* C0:ä¸ŠæŠ¥å›å¤ */
 static void Cmd_C0H_Handle(uint8_t *inbuf, uint16_t len)
 {
+    c0_flag = 1;
 }
 
-/* E0:Éè±¸ÑéÖ¤»Ø¸´ */
+/* E0:è®¾å¤‡éªŒè¯å›å¤ */
 static void Cmd_E0H_Handle(uint8_t *inbuf, uint16_t len)
 {
     Cmd_E0H_t *data = (Cmd_E0H_t *)inbuf;
 
     if (memcmp(data->LaneHex, AIO_Parameter.LaneHex, sizeof(data->LaneHex)) == 0 && memcmp(data->CertificationInfo, AIO_Parameter.Certificationinfo, sizeof(data->CertificationInfo)) == 0)
     {
-        if (data->ErrorCode == 0x00) // ³É¹¦
+        if (data->ErrorCode == 0x00) // æˆåŠŸ
         {
             Open_OCH();
             Close_OEH();
@@ -258,7 +277,7 @@ static void Cmd_E0H_Handle(uint8_t *inbuf, uint16_t len)
     }
 }
 
-/* 1A:Éè±¸³õÊ¼»¯ */
+/* 1A:è®¾å¤‡åˆå§‹åŒ– */
 static void Cmd_1AH_Handle(uint8_t *inbuf, uint16_t len)
 {
     Cmd_1AH_t *data = (Cmd_1AH_t *)inbuf;
@@ -278,43 +297,43 @@ static void Cmd_1AH_Handle(uint8_t *inbuf, uint16_t len)
     {
         switch (data->Dev[index])
         {
-        case E4: { // À¸¸Ë»ú
+        case E4: { // æ æ†æœº
             MotorCtrl_UP();
             send_f->Dev[i].devtype = AIO_Device.Dev[E4].DeviceType;
             send_f->Dev[i].devindex = AIO_Device.Dev[E4].DeviceIndex;
-            send_f->Dev[i].devstatus = 0x00; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+            send_f->Dev[i].devstatus = 0x00; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
             index += 5;
         }
         break;
-        case E6: { // ĞÅÏ¢ÏÔÊ¾ÆÁ
-            RenderString(0, 0, (uint8_t *)"ÏÔÊ¾ÆÁ³õÊ¼»¯³É¹¦", strlen("ÏÔÊ¾ÆÁ³õÊ¼»¯³É¹¦"), green, font_20, font_ht, true);
+        case E6: { // ä¿¡æ¯æ˜¾ç¤ºå±
+            RenderString(0, 0, (uint8_t *)"æ˜¾ç¤ºå±åˆå§‹åŒ–æˆåŠŸ", strlen("æ˜¾ç¤ºå±åˆå§‹åŒ–æˆåŠŸ"), green, font_20, font_ht, true);
             send_f->Dev[i].devtype = AIO_Device.Dev[E4].DeviceType;
             send_f->Dev[i].devindex = AIO_Device.Dev[E4].DeviceIndex;
-            send_f->Dev[i].devstatus = 0x00; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+            send_f->Dev[i].devstatus = 0x00; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
             index += 5;
         }
         break;
-        case E7: { // Í¨ĞÅĞÅºÅµÆ
+        case E7: { // é€šä¿¡ä¿¡å·ç¯
             LAMP = 1;
             send_f->Dev[i].devtype = AIO_Device.Dev[E4].DeviceType;
             send_f->Dev[i].devindex = AIO_Device.Dev[E4].DeviceIndex;
-            send_f->Dev[i].devstatus = 0x00; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+            send_f->Dev[i].devstatus = 0x00; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
             index += 5;
         }
         break;
-        case E8: { // ±¨¾¯Æ÷
+        case E8: { // æŠ¥è­¦å™¨
             HS = 0;
             send_f->Dev[i].devtype = AIO_Device.Dev[E4].DeviceType;
             send_f->Dev[i].devindex = AIO_Device.Dev[E4].DeviceIndex;
-            send_f->Dev[i].devstatus = 0x00; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+            send_f->Dev[i].devstatus = 0x00; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
             index += 5;
         }
         break;
-        case F4: { // ÓïÒô²¥±¨
-            Voice_Send((uint8_t *)"ÓïÒô²¥±¨³õÊ¼»¯³É¹¦", strlen("ÓïÒô²¥±¨³õÊ¼»¯³É¹¦"));
+        case F4: { // è¯­éŸ³æ’­æŠ¥
+            Voice_Send((uint8_t *)"è¯­éŸ³æ’­æŠ¥åˆå§‹åŒ–æˆåŠŸ", strlen("è¯­éŸ³æ’­æŠ¥åˆå§‹åŒ–æˆåŠŸ"));
             send_f->Dev[i].devtype = AIO_Device.Dev[E4].DeviceType;
             send_f->Dev[i].devindex = AIO_Device.Dev[E4].DeviceIndex;
-            send_f->Dev[i].devstatus = 0x00; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+            send_f->Dev[i].devstatus = 0x00; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
             index += 5;
         }
         break;
@@ -326,9 +345,9 @@ static void Cmd_1AH_Handle(uint8_t *inbuf, uint16_t len)
     C_Cmd_Send((uint8_t *)send_f, sizeof(Cmd_A1H_t) + send_f->DeviceNum * 10);
 }
 
-/* 1B:Éè±¸¿ØÖÆÇëÇó */
+/* 1B:è®¾å¤‡æ§åˆ¶è¯·æ±‚ */
 
-// ¿ØÖÆ³É¹¦ÉÏ±¨(ÓÉÀ¸¸Ë»ú¿ØÖÆÈÎÎñµ÷ÓÃ)
+// æ§åˆ¶æˆåŠŸä¸ŠæŠ¥(ç”±æ æ†æœºæ§åˆ¶ä»»åŠ¡è°ƒç”¨)
 void motor_Response(MoStatus_t status)
 {
     static uint8_t temp_f[256] = {0};
@@ -348,17 +367,17 @@ void motor_Response(MoStatus_t status)
 
     if (status == Motor_Status_UP)
     {
-        data->barstatus = 0x01; // 0x01:Ì§¸Ëµ½Î»
+        data->barstatus = 0x01; // 0x01:æŠ¬æ†åˆ°ä½
     }
     else if (status == Motor_Status_DOWN)
     {
-        data->barstatus = 0x00; // 0x00:Âä¸Ëµ½Î»
+        data->barstatus = 0x00; // 0x00:è½æ†åˆ°ä½
     }
 
     C_Cmd_Send((uint8_t *)send_f, sizeof(Cmd_B1H_t) + sizeof(_E4_02H_t));
 }
 
-// À¸¸Ë»ú¿ØÖÆ
+// æ æ†æœºæ§åˆ¶
 static void _E4H_01H_Handle(uint8_t *inbuf, uint16_t len)
 {
     _E4_01H_t *data = (_E4_01H_t *)inbuf;
@@ -376,11 +395,11 @@ static void _E4H_01H_Handle(uint8_t *inbuf, uint16_t len)
     }
 }
 
-// À¸¸Ë»ú×´Ì¬ÉÏ±¨»Ø¸´´¦Àí
+// æ æ†æœºçŠ¶æ€ä¸ŠæŠ¥å›å¤å¤„ç†
 static void _E4H_20H_Handle(uint8_t *inbuf, uint16_t len)
 {
 }
-// ÏÔÊ¾ÆÁ¿ØÖÆ
+// æ˜¾ç¤ºå±æ§åˆ¶
 static void _E6H_01H_Handle(uint8_t *inbuf, uint16_t len)
 {
     _E6_01H_t *data = (_E6_01H_t *)inbuf;
@@ -393,7 +412,7 @@ static void _E6H_01H_Handle(uint8_t *inbuf, uint16_t len)
 
     if (color == red)
         color = green;
-    else if (color == green) // ²¿±êĞ­ÒéÖĞºìÉ«ºÍÂÌÉ«ÊÇ·´µÄ
+    else if (color == green) // éƒ¨æ ‡åè®®ä¸­çº¢è‰²å’Œç»¿è‰²æ˜¯åçš„
         color = red;
 
     FontSize_t font_s = (FontSize_t)data->fontsize;
@@ -429,16 +448,16 @@ static void _E6H_01H_Handle(uint8_t *inbuf, uint16_t len)
         break;
     }
 
-    if (data->fontline == 0x00) // È«ÆÁÏÔÊ¾
+    if (data->fontline == 0x00) // å…¨å±æ˜¾ç¤º
     {
         RenderString(0, 0, data->text, ntohs(data->len) - sizeof(_E6_01H_t) + sizeof(data->len), color, font_s, font_ht, true);
     }
-    else // ¾Ö²¿ÏÔÊ¾
+    else // å±€éƒ¨æ˜¾ç¤º
     {
         RenderString(0, row_offset * (data->fontline - 1), data->text, ntohs(data->len) - sizeof(_E6_01H_t) + sizeof(data->len), color, font_s, font_ht, false);
     }
 }
-// ÏÔÊ¾ÆÁÇåÆÁ
+// æ˜¾ç¤ºå±æ¸…å±
 static void _E6H_02H_Handle(uint8_t *inbuf, uint16_t len)
 {
     _E6_02H_t *data = (_E6_02H_t *)inbuf;
@@ -462,35 +481,35 @@ static void _E6H_02H_Handle(uint8_t *inbuf, uint16_t len)
     else
         Disp_Fill(black, 0);
 }
-// Í¨ĞĞĞÅºÅµÆ¿ØÖÆ
+// é€šè¡Œä¿¡å·ç¯æ§åˆ¶
 static void _E7H_01H_Handle(uint8_t *inbuf, uint16_t len)
 {
     _E7_01H_t *data = (_E7_01H_t *)inbuf;
 
-    if (data->color == 0x01) // ÂÌ
+    if (data->color == 0x01) // ç»¿
     {
         LAMP = 1;
     }
-    else if (data->color == 0x02) // ºì
+    else if (data->color == 0x02) // çº¢
     {
         LAMP = 0;
     }
 }
-// ±¨¾¯Æ÷¿ØÖÆ
+// æŠ¥è­¦å™¨æ§åˆ¶
 static void _E8H_01H_Handle(uint8_t *inbuf, uint16_t len)
 {
     _E8_01H_t *data = (_E8_01H_t *)inbuf;
 
-    if (data->status == 0x01) // ¿ªÆô
+    if (data->status == 0x01) // å¼€å¯
     {
         HS = 1;
     }
-    else if (data->status == 0x00) // ¹Ø±Õ
+    else if (data->status == 0x00) // å…³é—­
     {
         HS = 0;
     }
 }
-// ÓïÒô²¥±¨¿ØÖÆ
+// è¯­éŸ³æ’­æŠ¥æ§åˆ¶
 static void _F4H_01H_Handle(uint8_t *inbuf, uint16_t len)
 {
     _F4_01H_t *data = (_F4_01H_t *)inbuf;
@@ -518,7 +537,7 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
     {
         switch (data->Ctrl[index + 2])
         {
-        case 0xE4: { // À¸¸Ë»ú
+        case 0xE4: { // æ æ†æœº
             if (data->Ctrl[index + 4] == 0x01)
             {
                 _E4_10H_t *temp_f = (_E4_10H_t *)&send_f->Ctrl[index_f];
@@ -528,13 +547,13 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devfunc = 0x01;
                 temp_f->uinxtime1 = __builtin_bswap64(RTC_GetUnixTimeMs());
 
-                if (data->Ctrl[index + 3] == AIO_Device.Dev[E4].DeviceIndex) // Ğ£ÑéÉè±¸ĞòºÅ
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E4].DeviceIndex) // æ ¡éªŒè®¾å¤‡åºå·
                 {
-                    temp_f->ctlstatus = 0x00; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x00; // 0x00:æˆåŠŸ,01:å¤±è´¥
                     _E4H_01H_Handle(&data->Ctrl[index], sizeof(_E4_01H_t));
                 }
                 else
-                    temp_f->ctlstatus = 0x01; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x01; // 0x00:æˆåŠŸ,01:å¤±è´¥
 
                 index += sizeof(_E4_01H_t);
 
@@ -548,7 +567,7 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
             }
         }
         break;
-        case 0XE6: { // ĞÅÏ¢ÏÔÊ¾ÆÁ
+        case 0XE6: { // ä¿¡æ¯æ˜¾ç¤ºå±
             if (data->Ctrl[index + 4] == 0x01)
             {
                 _E6_10H_t *temp_f = (_E6_10H_t *)&send_f->Ctrl[index_f];
@@ -559,9 +578,9 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
 
                 static _E6_01H_t temp;
                 memset(&temp, 0, sizeof(_E6_01H_t));
-                if (data->Ctrl[index + 3] == AIO_Device.Dev[E6].DeviceIndex) // Ğ£ÑéÉè±¸ĞòºÅ
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E6].DeviceIndex) // æ ¡éªŒè®¾å¤‡åºå·
                 {
-                    temp_f->ctlstatus = 0x00; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+                    temp_f->ctlstatus = 0x00; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
 
                     memcpy(&temp, &data->Ctrl[index], sizeof(_E6_01H_t));
                     _E6H_01H_Handle(&data->Ctrl[index], sizeof(_E6_01H_t) + ntohs(temp.len));
@@ -580,20 +599,20 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devindex = AIO_Device.Dev[E6].DeviceIndex;
                 temp_f->devfunc = 0x02;
 
-                if (data->Ctrl[index + 3] == AIO_Device.Dev[E6].DeviceIndex) // Ğ£ÑéÉè±¸ĞòºÅ
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E6].DeviceIndex) // æ ¡éªŒè®¾å¤‡åºå·
                 {
-                    temp_f->ctlstatus = 0x00; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+                    temp_f->ctlstatus = 0x00; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
                     _E6H_02H_Handle(&data->Ctrl[index], sizeof(_E6_02H_t));
                 }
                 else
-                    temp_f->ctlstatus = 0x01; // 0x00:³É¹¦,ÆäËû:Ê§°Ü
+                    temp_f->ctlstatus = 0x01; // 0x00:æˆåŠŸ,å…¶ä»–:å¤±è´¥
 
                 index += sizeof(_E6_02H_t);
                 index_f += sizeof(_E6_20H_t);
             }
         }
         break;
-        case 0XE7: { // Í¨ĞĞĞÅºÅµÆ
+        case 0XE7: { // é€šè¡Œä¿¡å·ç¯
             if (data->Ctrl[index + 4] == 0x01)
             {
                 _E7_10H_t *temp_f = (_E7_10H_t *)&send_f->Ctrl[index_f];
@@ -602,20 +621,20 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devindex = AIO_Device.Dev[E7].DeviceIndex;
                 temp_f->devfunc = 0x01;
 
-                if (data->Ctrl[index + 3] == AIO_Device.Dev[E7].DeviceIndex) // Ğ£ÑéÉè±¸ĞòºÅ
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E7].DeviceIndex) // æ ¡éªŒè®¾å¤‡åºå·
                 {
-                    temp_f->ctlstatus = 0x00; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x00; // 0x00:æˆåŠŸ,01:å¤±è´¥
                     _E7H_01H_Handle(&data->Ctrl[index], sizeof(_E7_01H_t));
                 }
                 else
-                    temp_f->ctlstatus = 0x01; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x01; // 0x00:æˆåŠŸ,01:å¤±è´¥
 
                 index += sizeof(_E7_01H_t);
                 index_f += sizeof(_E7_10H_t);
             }
         }
         break;
-        case 0XE8: { // ±¨¾¯Æ÷
+        case 0XE8: { // æŠ¥è­¦å™¨
             if (data->Ctrl[index + 4] == 0x01)
             {
                 _E8_10H_t *temp_f = (_E8_10H_t *)&send_f->Ctrl[index_f];
@@ -624,20 +643,20 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
                 temp_f->devindex = AIO_Device.Dev[E8].DeviceIndex;
                 temp_f->devfunc = 0x01;
 
-                if (data->Ctrl[index + 3] == AIO_Device.Dev[E8].DeviceIndex) // Ğ£ÑéÉè±¸ĞòºÅ
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[E8].DeviceIndex) // æ ¡éªŒè®¾å¤‡åºå·
                 {
-                    temp_f->ctlstatus = 0x00; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x00; // 0x00:æˆåŠŸ,01:å¤±è´¥
                     _E8H_01H_Handle(&data->Ctrl[index], sizeof(_E8_01H_t));
                 }
                 else
-                    temp_f->ctlstatus = 0x01; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x01; // 0x00:æˆåŠŸ,01:å¤±è´¥
 
                 index += sizeof(_E8_01H_t);
                 index_f += sizeof(_E8_10H_t);
             }
         }
         break;
-        case 0XF4: { // ÓïÒô²¥±¨
+        case 0XF4: { // è¯­éŸ³æ’­æŠ¥
             if (data->Ctrl[index + 4] == 0x01)
             {
                 _F4_10H_t *temp_f = (_F4_10H_t *)&send_f->Ctrl[index_f];
@@ -648,15 +667,15 @@ static void Cmd_1BH_Handle(uint8_t *inbuf, uint16_t len)
 
                 static _F4_01H_t temp;
                 memset(&temp, 0, sizeof(_F4_01H_t));
-                if (data->Ctrl[index + 3] == AIO_Device.Dev[F4].DeviceIndex) // Ğ£ÑéÉè±¸ĞòºÅ
+                if (data->Ctrl[index + 3] == AIO_Device.Dev[F4].DeviceIndex) // æ ¡éªŒè®¾å¤‡åºå·
                 {
-                    temp_f->ctlstatus = 0x00; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x00; // 0x00:æˆåŠŸ,01:å¤±è´¥
 
                     memcpy(&temp, &data->Ctrl[index], sizeof(_F4_01H_t));
                     _F4H_01H_Handle(&data->Ctrl[index], sizeof(_F4_01H_t) + ntohs(temp.len));
                 }
                 else
-                    temp_f->ctlstatus = 0x01; // 0x00:³É¹¦,01:Ê§°Ü
+                    temp_f->ctlstatus = 0x01; // 0x00:æˆåŠŸ,01:å¤±è´¥
 
                 index += sizeof(temp.len) + ntohs(temp.len);
                 index_f += sizeof(_F4_10H_t);
@@ -744,7 +763,6 @@ static void TCP_CMD_Parse(void)
 
 void ClientParse_Task(void *argument)
 {
-    osDelay(1000);
     clientRxSem = osSemaphoreNew(1, 0, NULL);
 
     Cmd_0CH_TaskHandle = osThreadNew(Cmd_0CH_Task, NULL, &Cmd_0CH_Task_attributes);
@@ -752,10 +770,10 @@ void ClientParse_Task(void *argument)
 
     for (;;)
     {
-        // µÈ´ıĞÂÊı¾İ
+        // ç­‰å¾…æ–°æ•°æ®
         osSemaphoreAcquire(clientRxSem, osWaitForever);
 
-        // ¾¡¿ÉÄÜ¶à½âÎö
+        // å°½å¯èƒ½å¤šè§£æ
         TCP_CMD_Parse();
 
         osDelay(5);

@@ -3,10 +3,21 @@
 #include "tcp_client.h"
 #include "w25qxx.h"
 
+uint8_t F407_MAC[6] = {0};
+
 void PowerOnIpSet(void)
 {
     AIO_Parameter_t temp_para = {0};
     uint8_t reserved[2] = {0};
+
+    uint32_t sn0 = *(volatile uint32_t *)(0x1FFF7A10); // 获取STM32的唯一ID的前24位作为MAC地址后三字节
+    // MAC地址设置(高三字节固定为:2.0.0,低三字节用STM32唯一ID)
+    F407_MAC[0] = 0xD0; // 高三字节(IEEE称之为组织唯一ID,OUI)地址固定为:2.0.0
+    F407_MAC[1] = 0xE0; // 高三位是苹果电脑的MAC地址
+    F407_MAC[2] = 0x40;
+    F407_MAC[3] = (sn0 >> 16) & 0XFF; // 低三字节用STM32的唯一ID
+    F407_MAC[4] = (sn0 >> 8) & 0XFFF;
+    F407_MAC[5] = sn0 & 0XFF;
 
     // 更改为flash
     W25Q256_Read(W25QXXIPADDR, (uint8_t *)&temp_para, sizeof(AIO_Parameter_t));

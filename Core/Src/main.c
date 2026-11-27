@@ -123,6 +123,7 @@ int main(void)
     HAL_TIM_Base_Start_IT(&htim2);
     PowerOnIpSet();
     PowerOnDevSet();
+    PowerOnFuncSet();
     /* USER CODE END 2 */
 
     /* Init scheduler */

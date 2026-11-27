@@ -92,6 +92,7 @@ bool Tcp_Ser_Send(const uint8_t *buf, uint16_t len)
 
 void TcpMgr_Task(void *argument)
 {
+    osDelay(500);
     g_serverEvent = osEventFlagsNew(NULL);
 
     for (;;)

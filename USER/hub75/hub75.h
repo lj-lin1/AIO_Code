@@ -2,6 +2,7 @@
 #define BSP_LED_LED_H
 
 #include "main.h"
+#include "render.h"
 
 // #define STATIC_MODE // 使用静态扫描
 #define SCAN_MODE // 使用动态扫描模式
@@ -82,6 +83,18 @@ extern uint8_t fontColor;
 extern uint8_t fontSize;
 extern uint8_t fontType;
 
+#define W25QXXFUNC 32 * 1024 * 1024 - 4096 * 3
+
+typedef struct {
+    uint8_t FuncFlag[9];
+    FontSize_t ft_size; // 字号
+    FontType_t ft_type; // 字型
+    uint8_t ft_light;   // 字体亮度
+} _Func;
+
+extern _Func func;
+
 void init_hub75(void);
+void PowerOnFuncSet(void);
 
 #endif // !BSP_LED_LED_H

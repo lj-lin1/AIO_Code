@@ -306,7 +306,6 @@ void Display_Task(void *argument)
     __HAL_DBGMCU_FREEZE_TIM3();
     __HAL_DBGMCU_FREEZE_TIM4();
 
-    light_level = 7;
     init_hub75();
     memset(pixel_map, 0, sizeof(pixel_map));
     memset(hub75_buff, 0, sizeof(hub75_buff));
@@ -316,7 +315,7 @@ void Display_Task(void *argument)
     RenderString(0, 0, (uint8_t *)"欢迎行驶_高速公路_祝您旅途愉快", strlen("欢迎行驶_高速公路_祝您旅途愉快"), green, font_20, font_ht, true);
     osDelay(1000);
     Voice_Send((uint8_t *)"欢迎行驶高速公路祝您旅途愉快", strlen("欢迎行驶高速公路祝您旅途愉快"));
-    LAMP = 1;
+    LAMP = 0; // 初始红叉
 
     for (;;)
     {

@@ -4,8 +4,8 @@
 osEventFlagsId_t S123_Event;
 
 /*
- * @brief  BSP_HSCtrl  (????)
- * @param  HSEnable: true: ??, false: ??
+ * @brief  BSP_HSCtrl  (黄闪)
+ * @param  HSEnable: true: 打开, false: 关闭
  */
 void BSP_HSCtrl(bool HSEnable)
 {
@@ -16,8 +16,8 @@ void BSP_HSCtrl(bool HSEnable)
 }
 
 /*
- * @brief  BSP_LILCtrl  (?????)
- * @param  LILEnable: true: ??, false: ??
+ * @brief  BSP_LILCtrl  (车道灯)
+ * @param  LILEnable: true: 打开, false: 关闭
  */
 void BSP_LILCtrl(bool LILEnable)
 {
@@ -29,10 +29,12 @@ void BSP_LILCtrl(bool LILEnable)
 
 __weak void S1Ctrl(void)
 {
+    BSP_LILCtrl(true);
 }
 
 __weak void S2Ctrl(void)
 {
+    BSP_LILCtrl(false);
 }
 
 __weak void S3Ctrl(void)
@@ -54,10 +56,10 @@ void BSP_S123_Task(void *argument)
 
         switch (flags)
         {
-        case S1_EVENT:
+        case S1_EVENT: //(开道按钮)
             S1Ctrl();
             break;
-        case S2_EVENT:
+        case S2_EVENT: //(关道按钮)
             S2Ctrl();
             break;
         case S3_EVENT:

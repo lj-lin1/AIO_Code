@@ -5,10 +5,9 @@
 #include "render.h"
 #include "tcp_client_cmd.h"
 #include "voice.h"
+#include "w25qxx.h"
 
-osSemaphoreId_t test_semaphore;
-
-static const uint8_t dev_info[] = "程序:_9J302E9110_模组:_1-1038";
+static const uint8_t dev_info[] = "程序:_9JA02E9311_模组:_1-1038";
 
 static const uint8_t testDisBuf[][120] = {
     "重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重",
@@ -24,11 +23,36 @@ static const uint8_t testDisBuf[][120] = {
     "                                                                                                      ",
 };
 
-void TestKey_Task(void *argument)
-{
-    test_semaphore = osSemaphoreNew(1, 0, NULL);
+#define KEY_DEBOUNCE_MS 20      /* 按键去抖动时间 */
+#define KEY_LONG_PRESS_MS 3000U /* 按住 ≥3s 判长按 */
 
-    uint32_t test_cnt = 0;
+typedef enum
+{
+    KEY_STATE_IDLE = 0,
+    KEY_STATE_PRESS,
+    KEY_STATE_TEST,
+    KEY_STATE_LIGHT,
+} Key_State_t;
+
+Key_Info_t key_info = {0};
+Key_State_t s_state = KEY_STATE_IDLE;
+
+uint8_t s_release_seen = 0;  // 读到高电平标志
+uint32_t s_release_tick = 0; // 读到高电平时间
+uint8_t key_ctrl_flag = 0;   // 区分两种模式
+uint8_t key_test_count = 0;  // 测试计数
+uint8_t key_light_count = 1; // 亮度计数
+uint8_t loop_test_flag = 0;  // 循环测试标志
+
+osThreadId_t Loop_Test_TaskHandle = NULL;
+const osThreadAttr_t Loop_Test_attr = {
+    .name = "Loop_Test",
+    .stack_size = 128 * 4,
+    .priority = osPriorityLow,
+};
+
+void Loop_Test_Task(void *argument)
+{
     uint32_t testDisPlayCnt = 0;
     DispColor_t tempColor = red;
     FontSize_t tempSize = font_14;
@@ -39,76 +63,196 @@ void TestKey_Task(void *argument)
 
     for (;;)
     {
-        osSemaphoreAcquire(test_semaphore, osWaitForever);
+        for (;;)
+        {
+            if (!loop_test_flag)
+                break;
 
-        test_cnt++;
+            RenderString(0, 0, (uint8_t *)testDisBuf[testDisPlayCnt], 120, tempColor, tempSize, tempType, true);
+            testDisPlayCnt++;
+            if (testDisPlayCnt >= 11)
+            {
+                tempColor++;
+                tempSize++;
+                tempType++;
+                if (tempSize >= font_32)
+                {
+                    tempSize = font_14;
+                }
+                if (tempColor >= white)
+                {
+                    tempColor = red;
+                }
+                if (tempType >= font_ht)
+                {
+                    tempType = font_fs;
 
-        if (test_cnt == 1)
-            Disp_Fill(green, 0);
-        else if (test_cnt == 2)
-            Disp_Fill(red, 0);
-        else if (test_cnt == 3)
-            Disp_Fill(yellow, 0);
-        else if (test_cnt == 4)
-            Disp_Fill(blue, 0);
-        else if (test_cnt == 5)
-            Disp_Fill(purple, 0);
-        else if (test_cnt == 6)
-            Disp_Fill(cyan, 0);
-        else if (test_cnt == 7)
-            Disp_Fill(white, 0);
-        else if (test_cnt == 8)
-            RenderString(0, 0, (uint8_t *)dev_info, strlen((char *)dev_info), white, font_16, font_fs, true);
-        else
-            break;
+                    HS = 1;
+                    LAMP = !lamp_f;
+
+                    if (!motor_f)
+                    {
+                        MotorCtrl_UP();
+                        Voice_Send((uint8_t *)"栏杆抬起", strlen("栏杆抬起"));
+                    }
+                    else
+                    {
+                        MotorCtrl_DOWN();
+                        Voice_Send((uint8_t *)"栏杆落下", strlen("栏杆落下"));
+                    }
+
+                    osDelay(2000);
+                    HS = 0;
+                    lamp_f = !lamp_f;
+                    motor_f = !motor_f;
+                }
+                testDisPlayCnt = 0;
+            }
+            osDelay(1000);
+        }
+        osDelay(10);
+    }
+}
+
+void Key_TestHandler(void)
+{
+    if (key_test_count == 1)
+        Disp_Fill(red, 0);
+    else if (key_test_count == 2)
+        Disp_Fill(green, 0);
+    else if (key_test_count == 3)
+        Disp_Fill(yellow, 0);
+    else if (key_test_count == 4)
+        Disp_Fill(blue, 0);
+    else if (key_test_count == 5)
+        Disp_Fill(purple, 0);
+    else if (key_test_count == 6)
+        Disp_Fill(cyan, 0);
+    else if (key_test_count == 7)
+        Disp_Fill(white, 0);
+    else if (key_test_count == 8)
+        RenderString(0, 0, (uint8_t *)dev_info, strlen((char *)dev_info), white, font_16, font_fs, true);
+    else if (key_test_count == 9)
+    {
+        loop_test_flag = 1;
+    }
+    else
+    {
+        loop_test_flag = 0;
+        Disp_Fill(red, 0);
+        key_test_count = 1;
+    }
+}
+
+void Key_LightHandler(void)
+{
+    if (key_light_count > 8)
+    {
+        key_light_count = 1;
     }
 
-    for (;;)
+    loop_test_flag = 0;
+
+    light_level = key_light_count;
+    _Func func_buf = {0};
+    W25Q256_Read(W25QXXFUNC, (uint8_t *)&func_buf, sizeof(_Func)); // 读取字体大小与类型
+    func_buf.ft_light = light_level;
+    func = func_buf;
+    W25Q256_WriteAutoErase(W25QXXFUNC, (uint8_t *)&func_buf, sizeof(_Func)); // 保存字体大小与类型
+
+    char temp[20] = {0};
+    sprintf(temp, "当前亮度：_%d", light_level);
+    RenderString(0, 0, (uint8_t *)temp, strlen(temp), green, font_20, font_ht, true);
+}
+
+void Key_CtrlHandler(void)
+{
+    key_info.now_time = HAL_GetTick();
+    uint8_t pressed = (HAL_GPIO_ReadPin(KEY_GPIO_Port, KEY_Pin) == GPIO_PIN_RESET); // 读到低电平，进入PRESS
+
+    switch (s_state)
     {
-        if (osSemaphoreAcquire(test_semaphore, 0) == osOK)
-            NVIC_SystemReset();
-
-        RenderString(0, 0, (uint8_t *)testDisBuf[testDisPlayCnt], 120, tempColor, tempSize, tempType, true);
-        testDisPlayCnt++;
-        if (testDisPlayCnt >= 11)
+    case KEY_STATE_IDLE:
+        /* 只认下降沿：提示刚结束时还按着不放也不会重复触发长按 */
+        if (key_info.cnt)
         {
-            tempColor++;
-            tempSize++;
-            tempType++;
-            if (tempSize >= font_32)
-            {
-                tempSize = font_14;
-            }
-            if (tempColor >= white)
-            {
-                tempColor = red;
-            }
-            if (tempType >= font_ht)
-            {
-                tempType = font_fs;
+            key_info.cnt = 0;
+            s_release_seen = 0;
+            s_state = KEY_STATE_PRESS;
+        }
+        break;
 
-                HS = 1;
-                LAMP = !lamp_f;
+    case KEY_STATE_PRESS:
+        if ((uint32_t)(key_info.now_time - key_info.time) < KEY_DEBOUNCE_MS) /* 先等抖动过去 */
+        {
+            break;
+        }
 
-                if (!motor_f)
+        if (pressed) // 长按，用于切换模式
+        {
+            s_release_seen = 0;
+            if ((uint32_t)(key_info.now_time - key_info.time) >= KEY_LONG_PRESS_MS)
+            {
+                if (key_ctrl_flag == 0)
                 {
-                    MotorCtrl_UP();
-                    Voice_Send((uint8_t *)"栏杆抬起", strlen("栏杆抬起"));
+                    key_ctrl_flag = 1;
+                    s_state = KEY_STATE_LIGHT;
                 }
                 else
                 {
-                    MotorCtrl_DOWN();
-                    Voice_Send((uint8_t *)"栏杆落下", strlen("栏杆落下"));
+                    key_ctrl_flag = 0;
+                    s_state = KEY_STATE_TEST;
                 }
-
-                osDelay(2000);
-                HS = 0;
-                lamp_f = !lamp_f;
-                motor_f = !motor_f;
             }
-            testDisPlayCnt = 0;
         }
+        else // 短按
+        {
+            if (!s_release_seen)
+            {
+                s_release_seen = 1;
+                s_release_tick = key_info.now_time;
+            }
+            if ((uint32_t)(key_info.now_time - s_release_tick) >= KEY_DEBOUNCE_MS) /* 松开确认 */
+            {
+                s_release_seen = 0;
 
-        osDelay(1000);
+                if (key_ctrl_flag == 0)
+                {
+                    key_test_count++;
+                    s_state = KEY_STATE_TEST;
+                }
+                else
+                {
+                    key_light_count++;
+                    s_state = KEY_STATE_LIGHT;
+                }
+            }
+        }
+        break;
+
+    case KEY_STATE_TEST:
+        Key_TestHandler();
+        s_state = KEY_STATE_IDLE;
+        break;
+
+    case KEY_STATE_LIGHT:
+        Key_LightHandler();
+        s_state = KEY_STATE_IDLE;
+        break;
+
+    default:
+        s_state = KEY_STATE_IDLE;
+        break;
+    }
+}
+
+void Key_Task(void *argument)
+{
+    Loop_Test_TaskHandle = osThreadNew(Loop_Test_Task, NULL, &Loop_Test_attr);
+    configASSERT(Loop_Test_TaskHandle != NULL);
+    for (;;)
+    {
+        Key_CtrlHandler();
+        osDelay(10);
     }
 }
