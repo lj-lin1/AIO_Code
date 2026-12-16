@@ -2,17 +2,67 @@
 
 #include "crc.h"
 #include "stm32f4xx_hal_flash_ex.h"
+#include <string.h>
+
+_Static_assert(sizeof(NetConfig_t) == 16U, "NetConfig_t must be 16 bytes");
+_Static_assert(sizeof(FWInfo_t) == 8U, "FWInfo_t must be 8 bytes");
+_Static_assert(sizeof(FactoryCfg_t) == 12U, "FactoryCfg_t must be 12 bytes");
+_Static_assert(sizeof(SysInfo_t) == 52U, "SysInfo_t must be 52 bytes (V2 layout)");
 
 SysInfo_t *pConfig = (SysInfo_t *)ADDR_CONFIG_SECTOR;
 
+static uint32_t Config_CalcCrc(const SysInfo_t *info)
+{
+    return HAL_CRC_Calculate(&hcrc, (uint32_t *)info,
+                             (sizeof(SysInfo_t) - sizeof(info->config_crc)) / sizeof(uint32_t));
+}
+
+static void Config_FillDefaultNet(NetConfig_t *net)
+{
+    const NetConfig_t default_net = {
+        .ip   = {192, 168, 114, 200},
+        .mask = {255, 255, 255, 0},
+        .gw   = {192, 168, 114, 1},
+        .port = 0x2538U,
+    };
+    *net = default_net;
+}
+
+static void Config_FillDefaultFactory(FactoryCfg_t *cfg)
+{
+    memcpy(cfg->program_code, CONFIG_FACTORY_CODE_DEFAULT, CONFIG_FACTORY_CODE_LEN);
+    cfg->max_brightness = CONFIG_FACTORY_MAX_BRIGHTNESS_DEFAULT;
+    cfg->reserved       = 0U;
+}
+
+static bool Config_ProgramCodeValid(const char code[CONFIG_FACTORY_CODE_LEN])
+{
+    for (uint32_t i = 0; i < CONFIG_FACTORY_CODE_LEN; i++) {
+        const uint8_t ch = (uint8_t)code[i];
+        if (ch < 0x21U || ch > 0x7EU)
+            return false;
+    }
+    return true;
+}
+
+static void Config_FillDefaults(SysInfo_t *info)
+{
+    memset(info, 0, sizeof(*info));
+    info->magic      = CONFIG_MAGIC;
+    info->update_sta = failed;
+    Config_FillDefaultNet(&info->net_cfg);
+    info->role = IAP_ROLE_MASTER;
+    Config_FillDefaultFactory(&info->factory_cfg);
+    info->config_crc = Config_CalcCrc(info);
+}
+
 /**
- * @brief ÅĞ¶ÏÅäÖÃÇøÊÇ·ñÎªÈ«¿Õ(0xFF)
+ * @brief åˆ¤æ–­é…ç½®åŒºæ˜¯å¦ä¸ºå…¨ç©º(0xFF)
  */
 bool Is_Config_Empty(volatile const SysInfo_t *info)
 {
-    // ¼ì²éÄ§ÊıºÍÒ»²¿·Ö¹Ø¼üÄÚÈİÊÇ·ñÎª0xFF
-    if (info->magic == 0xFFFFFFFF && info->config_crc == 0xFFFFFFFF)
-    {
+    // æ£€æŸ¥é­”æ•°å’Œä¸€éƒ¨åˆ†å…³é”®å†…å®¹æ˜¯å¦ä¸º0xFF
+    if (info->magic == 0xFFFFFFFF && info->config_crc == 0xFFFFFFFF) {
         return true;
     }
     return false;
@@ -20,12 +70,11 @@ bool Is_Config_Empty(volatile const SysInfo_t *info)
 
 bool Is_Config_Integrity(volatile const SysInfo_t *info)
 {
-    uint32_t crc32 = 0;
-
     if (info->magic != CONFIG_MAGIC)
         return false;
 
-    crc32 = HAL_CRC_Calculate(&hcrc, (uint32_t *)info, (sizeof(SysInfo_t) - sizeof(info->config_crc)) / 4);
+    uint32_t crc32 = HAL_CRC_Calculate(&hcrc, (uint32_t *)info,
+                                       (sizeof(SysInfo_t) - sizeof(info->config_crc)) / sizeof(uint32_t));
     if (info->config_crc != crc32)
         return false;
 
@@ -33,81 +82,141 @@ bool Is_Config_Integrity(volatile const SysInfo_t *info)
 }
 
 /**
- * @brief ³õÊ¼»¯config info²¢Ğ´Èëflash
+ * @brief è¯»å–é…ç½®è®°å½•ï¼›æ— æ•ˆ/æ—§ç‰ˆè®°å½•ä»…åœ¨å†…å­˜ä¸­æŒ‰é»˜è®¤å€¼å…œåº•ï¼Œä¸ä¸»åŠ¨æ“¦å†™ Flash
  *
- * @param info config info½á¹¹Ìå
+ * @param info è¾“å‡ºé…ç½®è®°å½•
+ */
+void Load_Config_Info(SysInfo_t *info)
+{
+    if (info == NULL)
+        return;
+
+    volatile const SysInfo_t *flash_info = (volatile const SysInfo_t *)ADDR_CONFIG_SECTOR;
+    if (Is_Config_Integrity(flash_info)) {
+        memcpy(info, (const void *)ADDR_CONFIG_SECTOR, sizeof(SysInfo_t));
+    } else {
+        Config_FillDefaults(info);
+    }
+}
+
+/**
+ * @brief è¯»å–å·¥å‚é…ç½®ï¼Œå­—æ®µæ— æ•ˆæ—¶å›è½é»˜è®¤å€¼ï¼ˆä¸å†™ Flashï¼‰
+ *
+ * @param cfg è¾“å‡ºå·¥å‚é…ç½®
+ */
+void Load_Factory_Info(FactoryCfg_t *cfg)
+{
+    if (cfg == NULL)
+        return;
+
+    SysInfo_t info;
+    Load_Config_Info(&info);
+    *cfg = info.factory_cfg;
+
+    if (!Config_ProgramCodeValid(cfg->program_code))
+        memcpy(cfg->program_code, CONFIG_FACTORY_CODE_DEFAULT, CONFIG_FACTORY_CODE_LEN);
+    if (cfg->max_brightness > 7U)
+        cfg->max_brightness = CONFIG_FACTORY_MAX_BRIGHTNESS_DEFAULT;
+    cfg->reserved = 0U;
+}
+
+/**
+ * @brief æ›´æ–°å·¥å‚é…ç½®å¹¶å†™å…¥ Sector1ï¼Œä¿ç•™å…¶ä»–é…ç½®å­—æ®µ
+ *
+ * @param cfg å·¥å‚é…ç½®
+ * @return true=å·²è½ç›˜æˆ–å†…å®¹æœªå˜åŒ–ï¼Œfalse=å‚æ•°éæ³•æˆ– Flash å†™å…¥å¤±è´¥
+ */
+bool Edit_Factory_Info(const FactoryCfg_t *cfg)
+{
+    if (cfg == NULL || cfg->max_brightness > 7U ||
+        !Config_ProgramCodeValid(cfg->program_code))
+        return false;
+
+    FactoryCfg_t want = *cfg;
+    want.reserved     = 0U;
+
+    volatile const SysInfo_t *flash_info = (volatile const SysInfo_t *)ADDR_CONFIG_SECTOR;
+    SysInfo_t info;
+    if (Is_Config_Integrity(flash_info)) {
+        memcpy(&info, (const void *)ADDR_CONFIG_SECTOR, sizeof(SysInfo_t));
+        if (memcmp(&info.factory_cfg, &want, sizeof(FactoryCfg_t)) == 0)
+            return true;
+    } else {
+        Config_FillDefaults(&info);
+    }
+
+    info.factory_cfg = want;
+    return Edit_Config_Info(&info) == HAL_OK;
+}
+
+/**
+ * @brief åˆå§‹åŒ–config infoå¹¶å†™å…¥flash
+ *
+ * @param info config infoç»“æ„ä½“
  */
 void Init_Config_Info(SysInfo_t *info)
 {
-    info->magic = CONFIG_MAGIC; // ³õÊ¼»¯Ä§Êı
-    info->update_sta = failed;  // ³õÊ¼»¯Éı¼¶×´Ì¬»ú
+    Config_FillDefaults(info);
 
-    memset(&(info->app_info), 0, sizeof(info->app_info)); // ³õÊ¼»¯¹Ì¼şĞÅÏ¢
-
-    NetConfig_t net_info = {
-        // ³õÊ¼»¯ÍøÂçÅäÖÃĞÅÏ¢
-        .ip = {192, 168, 0, 200},
-        .mask = {255, 255, 255, 0},
-        .gw = {192, 168, 0, 1},
-        .port = 0x2538,
-    };
-    memcpy(&(info->net_cfg), &net_info, sizeof(NetConfig_t));
-
-    // ¼ÆËãconfig infoµÄcrcĞ£ÑéÖµ
-    info->config_crc = HAL_CRC_Calculate(&hcrc, (uint32_t *)info, (sizeof(SysInfo_t) - sizeof(info->config_crc)) / 4);
-
-    // ²Á³ıconfig infoËùÔÚÉÈÇø²¢½«Êı¾İĞ´Èë
+    // æ“¦é™¤config infoæ‰€åœ¨æ‰‡åŒºå¹¶å°†æ•°æ®å†™å…¥
     EraseConfigInfo();
     WriteConfigInfo(info);
 }
 
 /**
- * @brief ĞŞ¸Äconfig info²¢Ğ´Èëflash
+ * @brief ä¿®æ”¹config infoå¹¶å†™å…¥flash
  *
- * @param info config info½á¹¹Ìå
+ * @param info config infoç»“æ„ä½“
+ * @return HAL_StatusTypeDef æ“ä½œç»“æœ
  */
-void Edit_Config_Info(SysInfo_t *info)
+HAL_StatusTypeDef Edit_Config_Info(SysInfo_t *info)
 {
-    // ¼ÆËãconfig infoµÄcrcĞ£ÑéÖµ
-    info->config_crc = HAL_CRC_Calculate(&hcrc, (uint32_t *)info, (sizeof(SysInfo_t) - sizeof(info->config_crc)) / 4);
+    if (info == NULL)
+        return HAL_ERROR;
 
-    // ²Á³ıconfig infoËùÔÚÉÈÇø²¢½«Êı¾İĞ´Èë
-    EraseConfigInfo();
-    WriteConfigInfo(info);
+    info->magic = CONFIG_MAGIC;
+
+    // è®¡ç®—config infoçš„crcæ ¡éªŒå€¼
+    info->config_crc = Config_CalcCrc(info);
+
+    // æ“¦é™¤config infoæ‰€åœ¨æ‰‡åŒºå¹¶å°†æ•°æ®å†™å…¥
+    HAL_StatusTypeDef status = EraseConfigInfo();
+    if (status == HAL_OK)
+        status = WriteConfigInfo(info);
+    return status;
 }
 
 /**
- * @brief ²Á³ıflashÖĞµÄconfig info
+ * @brief æ“¦é™¤flashä¸­çš„config info
  *
- * @return HAL_StatusTypeDef ²Ù×÷½á¹û
+ * @return HAL_StatusTypeDef æ“ä½œç»“æœ
  */
 HAL_StatusTypeDef EraseConfigInfo(void)
 {
-    HAL_StatusTypeDef status = HAL_ERROR;
-    uint32_t SectorError = 0;
+    HAL_StatusTypeDef status               = HAL_ERROR;
+    uint32_t SectorError                   = 0;
     FLASH_EraseInitTypeDef EraseInitStruct = {0};
 
-    HAL_FLASH_Unlock(); // ½âËøflash
+    HAL_FLASH_Unlock(); // è§£é”flash
     __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP | FLASH_FLAG_OPERR | FLASH_FLAG_WRPERR | FLASH_FLAG_PGAERR | FLASH_FLAG_PGPERR | FLASH_FLAG_PGSERR);
 
-    EraseInitStruct.TypeErase = FLASH_TYPEERASE_SECTORS;
-    EraseInitStruct.VoltageRange = FLASH_VOLTAGE_RANGE_3; // µçÑ¹·¶Î§2.7V~3.6V
-    EraseInitStruct.Sector = FLASH_SECTOR_1;              // »ñÈ¡ÉÈÇøºÅ
-    EraseInitStruct.NbSectors = 1;
-    HAL_FLASHEx_Erase(&EraseInitStruct, &SectorError);
-
-    if (EraseInitStruct.Sector != FLASH_SECTOR_11) // ·ÀÖ¹µØÖ·Ô½½ç
+    EraseInitStruct.TypeErase    = FLASH_TYPEERASE_SECTORS;
+    EraseInitStruct.VoltageRange = FLASH_VOLTAGE_RANGE_3; // ç”µå‹èŒƒå›´2.7V~3.6V
+    EraseInitStruct.Sector       = FLASH_SECTOR_1;        // é…ç½®è®°å½•ä½äº Sector1
+    EraseInitStruct.NbSectors    = 1;
+    if (EraseInitStruct.Sector != FLASH_SECTOR_11) {      // é˜²æ­¢åœ°å€è¶Šç•Œ
         status = HAL_FLASHEx_Erase(&EraseInitStruct, &SectorError);
+    }
 
     HAL_FLASH_Lock();
     return status;
 }
 
 /**
- * @brief ½«config infoĞ´Èëflash
+ * @brief å°†config infoå†™å…¥flash
  *
- * @param info config info½á¹¹Ìå
- * @return HAL_StatusTypeDef ²Ù×÷½á¹û
+ * @param info config infoç»“æ„ä½“
+ * @return HAL_StatusTypeDef æ“ä½œç»“æœ
  */
 HAL_StatusTypeDef WriteConfigInfo(SysInfo_t *info)
 {
@@ -116,14 +225,14 @@ HAL_StatusTypeDef WriteConfigInfo(SysInfo_t *info)
     HAL_FLASH_Unlock();
     __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP | FLASH_FLAG_OPERR | FLASH_FLAG_WRPERR | FLASH_FLAG_PGAERR | FLASH_FLAG_PGPERR | FLASH_FLAG_PGSERR);
 
-    // °´word½«config infoĞ´Èëflash
+    // æŒ‰wordå°†config infoå†™å…¥flash
     for (uint32_t i = 0; i < sizeof(SysInfo_t) / 4; i++)
     {
         status = HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, ADDR_CONFIG_SECTOR + i * 4, ((uint32_t *)info)[i]);
 
         if (status != HAL_OK)
         {
-            break; // Ğ´Èë³ö´í£¬ÍË³ö
+            break; // å†™å…¥å‡ºé”™ï¼Œé€€å‡º
         }
     }
 

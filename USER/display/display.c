@@ -282,7 +282,8 @@ void point_order_test(DispColor_t color, int32_t num_of_point, uint8_t channel)
     HAL_NVIC_EnableIRQ(TIM4_IRQn);
 }
 
-volatile uint8_t light_level = 6; // 亮度等级
+volatile uint8_t light_level = 6;     // 亮度等级
+volatile uint8_t light_max_level = 7; // 最大亮度等级
 /**
  * @brief 软件pwm调光
  *
@@ -297,7 +298,7 @@ void pwm_light_handle(void)
         LED_OE = 1;
 
     pwm_cnt++;
-    if (pwm_cnt >= 8)
+    if (pwm_cnt > light_max_level)
         pwm_cnt = 0;
 }
 

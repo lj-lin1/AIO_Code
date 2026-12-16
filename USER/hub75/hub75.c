@@ -55,10 +55,12 @@ void PowerOnFuncSet(void)
         func.ft_size = font_16;
         func.ft_type = font_ht;
         func.ft_light = 7;
+        func.ft_max_light = 7;
 
         W25Q256_WriteAutoErase(W25QXXFUNC, (uint8_t *)&func, sizeof(_Func));
     }
 
     light_level = func.ft_light;
+    light_max_level = func.ft_max_light;
     key_light_count = light_level;
 }

@@ -27,89 +27,100 @@ const iap_cmd_handler_fn_t g_iap_cmd_table[] = {
     cmd_Restart_07,
 };
 
+_Static_assert(sizeof(g_iap_cmd_table) / sizeof(g_iap_cmd_table[0]) == IAP_CMD_TABLE_SIZE,
+               "IAP command table size mismatch");
+
 /**
- * @brief  ÄÚ²¿º¯Êı£¬¹¹Ôì·µ»ØÊı¾İ°ü²¢·¢ËÍ
+ * @brief  å†…éƒ¨å‡½æ•°ï¼Œæ„é€ è¿”å›æ•°æ®åŒ…å¹¶å‘é€
  *
- * @param  ReSeq: Ö¡ĞòºÅ
- * @param  ReCmd: ·µ»ØÃüÁî
- * @param  ReLen: Êı¾İ³¤¶È(µ¥Î»: uint32_t)
- * @param  ReData: Êı¾İ
+ * @param  ReSeq: å¸§åºå·
+ * @param  ReCmd: è¿”å›å‘½ä»¤
+ * @param  ReLen: æ•°æ®é•¿åº¦(å•ä½: uint32_t)
+ * @param  ReData: æ•°æ®
  */
-static void cmd_SendReData(udp_peer_t *peer, uint32_t ReSeq, uint32_t ReCmd, uint32_t ReLen, uint32_t *ReData)
+void iap_cmd_send_response(udp_peer_t *peer, uint32_t ReSeq, uint32_t ReCmd, uint32_t ReLen, uint32_t *ReData)
 {
     static uint32_t ReBuff[FRAME_MAX_LEN] = {0};
 
     iap_frame_t *pIAP_ReTmp = (iap_frame_t *)&(ReBuff);
-    pIAP_ReTmp->head = 0x5A5A5A5A;
+    pIAP_ReTmp->head = FRAME_HEAD;
     pIAP_ReTmp->seq = ReSeq;
     pIAP_ReTmp->cmd = ReCmd;
     pIAP_ReTmp->len = ReLen;
 
-    if (ReLen != 0) // Êı¾İÔØºÉ
+    if (ReLen != 0 && ReData != NULL) // æ•°æ®è½½è·
         memcpy(pIAP_ReTmp->data_crc, ReData, U8_LEN(ReLen));
 
-    // crcĞ£ÑéÖµ
+    // crcæ ¡éªŒå€¼
     pIAP_ReTmp->data_crc[ReLen] = HAL_CRC_Calculate(&hcrc, (uint32_t *)pIAP_ReTmp, U32_LEN((sizeof(iap_frame_t) + U8_LEN(ReLen))));
 
-    // ÃüÁî1ºÍ2Ê¹ÓÃ¹ã²¥·¢ËÍ
+    // å‘½ä»¤1å’Œ2ä½¿ç”¨å¹¿æ’­å‘é€ï¼ˆ0x00 ç­‰å…¶ä½™å‘½ä»¤æŒ‰å¸§æ¥æºå•æ’­åº”ç­”ï¼‰
     if (ReCmd == rtn_cmd01 || ReCmd == rtn_cmd02)
     {
-        UDP_SendBroadcast(peer->port, (uint8_t *)&ReBuff, sizeof(iap_frame_t) + U8_LEN(ReLen) + sizeof(uint32_t)); // ·¢ËÍ¹ã²¥
+        UDP_SendBroadcast(peer->port, (uint8_t *)&ReBuff, sizeof(iap_frame_t) + U8_LEN(ReLen) + sizeof(uint32_t)); // å‘é€å¹¿æ’­
     }
     else
     {
-        UDP_Send(&peer->addr, peer->port, (uint8_t *)&ReBuff, sizeof(iap_frame_t) + U8_LEN(ReLen) + sizeof(uint32_t)); // ·¢ËÍµ¥²¥
+        UDP_Send(&peer->addr, peer->port, (uint8_t *)&ReBuff, sizeof(iap_frame_t) + U8_LEN(ReLen) + sizeof(uint32_t)); // å‘é€å•æ’­
     }
 }
 
 /**
- * @brief ÔÚtcpipÏß³ÌÖ´ĞĞµÄĞŞ¸Äip»Øµ÷º¯Êı
+ * @brief æŸ¥è¯¢æ¨¡å¼/èƒ½åŠ›ï¼ˆ0x00ï¼‰
  *
- * @param ctx ipµØÖ·²ÎÊı
- */
-static void iap_update_ip(void *ctx)
-{
-    iap_ipconfig_t *config = (iap_ipconfig_t *)ctx;
-
-    netif_set_addr(netif_default, &config->ip, &config->mask, &config->gw);
-}
-
-/**
- * @brief  ²âÊÔ
- *
- * @param  IAP_Data: IAPÊı¾İ°ü
+ * @param  IAP_Data: IAPæ•°æ®åŒ…
  */
 static void cmd_Test_00(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
+    if (IAP_Data->len < 1U || IAP_Data->data_crc[0] != IAP_HANDSHAKE_MAGIC)
+        return;
+
+    uint32_t ReData[4] = {0};
+    ReData[0] = IAP_HANDSHAKE_MAGIC;
+    ReData[1] = IAP_MODE_MAIN_APP;
+    ReData[2] = IAP_CAPS;
+    ReData[3] = IAP_HW_ID;
+
+    iap_cmd_send_response(peer, IAP_Data->seq, rtn_cmd00, U32_LEN(sizeof(ReData)), ReData);
 }
 
 /**
- * @brief  ±¨¸æIPµØÖ·
+ * @brief  æŠ¥å‘ŠIPåœ°å€ï¼ˆ0x01ï¼‰
  *
- * @param  IAP_Data: IAPÊı¾İ°ü
+ * @param  IAP_Data: IAPæ•°æ®åŒ…
  */
 static void cmd_ReportIp_01(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
-    SysInfo_t config_info = *((SysInfo_t *)ADDR_CONFIG_SECTOR);
+    SysInfo_t config_info;
+    Load_Config_Info(&config_info);
 
     uint32_t ReData[4] = {0};
-    ReData[0] = config_info.net_cfg.ip[0] << 24 | config_info.net_cfg.ip[1] << 16 | config_info.net_cfg.ip[2] << 8 | config_info.net_cfg.ip[3];
-    ReData[1] = config_info.net_cfg.mask[0] << 24 | config_info.net_cfg.mask[1] << 16 | config_info.net_cfg.mask[2] << 8 | config_info.net_cfg.mask[3];
-    ReData[2] = config_info.net_cfg.gw[0] << 24 | config_info.net_cfg.gw[1] << 16 | config_info.net_cfg.gw[2] << 8 | config_info.net_cfg.gw[3];
+    ReData[0] = ((uint32_t)config_info.net_cfg.ip[0] << 24) |
+                ((uint32_t)config_info.net_cfg.ip[1] << 16) |
+                ((uint32_t)config_info.net_cfg.ip[2] << 8) |
+                ((uint32_t)config_info.net_cfg.ip[3]);
+    ReData[1] = ((uint32_t)config_info.net_cfg.mask[0] << 24) |
+                ((uint32_t)config_info.net_cfg.mask[1] << 16) |
+                ((uint32_t)config_info.net_cfg.mask[2] << 8) |
+                ((uint32_t)config_info.net_cfg.mask[3]);
+    ReData[2] = ((uint32_t)config_info.net_cfg.gw[0] << 24) |
+                ((uint32_t)config_info.net_cfg.gw[1] << 16) |
+                ((uint32_t)config_info.net_cfg.gw[2] << 8) |
+                ((uint32_t)config_info.net_cfg.gw[3]);
     ReData[3] = config_info.net_cfg.port;
 
-    cmd_SendReData(peer, IAP_Data->seq, rtn_cmd01, U32_LEN(sizeof(ReData)), ReData);
+    iap_cmd_send_response(peer, IAP_Data->seq, rtn_cmd01, U32_LEN(sizeof(ReData)), ReData);
 }
 
-iap_ipconfig_t ipconfig = {0};
 /**
- * @brief  Ç¿ÖÆĞŞ¸ÄIPµØÖ·
+ * @brief  å¼ºåˆ¶ä¿®æ”¹IPåœ°å€ï¼ˆ0x02ï¼‰
  *
- * @param  IAP_Data: IAPÊı¾İ°ü
+ * @param  IAP_Data: IAPæ•°æ®åŒ…
  */
 static void cmd_ForceModifyIP_02(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
-    SysInfo_t config_info = *((SysInfo_t *)ADDR_CONFIG_SECTOR);
+    if (IAP_Data->len < 4U)
+        return;
 
     uint32_t TmpData[4] = {0};
     memcpy(TmpData, IAP_Data->data_crc, sizeof(TmpData));
@@ -129,77 +140,105 @@ static void cmd_ForceModifyIP_02(udp_peer_t *peer, iap_frame_t *IAP_Data)
     net_info.gw[3] = (uint8_t)(TmpData[2]);
     net_info.port = TmpData[3];
 
+    SysInfo_t config_info;
+    Load_Config_Info(&config_info);
     config_info.net_cfg = net_info;
 
-    IP4_ADDR(&ipconfig.ip, net_info.ip[0], net_info.ip[1], net_info.ip[2], net_info.ip[3]);
-    IP4_ADDR(&ipconfig.mask, net_info.mask[0], net_info.mask[1], net_info.mask[2], net_info.mask[3]);
-    IP4_ADDR(&ipconfig.gw, net_info.gw[0], net_info.gw[1], net_info.gw[2], net_info.gw[3]);
-    tcpip_callback(iap_update_ip, &ipconfig);
-
-    // Ğ´ÈëÅäÖÃĞÅÏ¢
+    // åªæ›´æ–° config_info.net_cfgï¼Œé‡å¯åç”±ä¸Šç”µæµç¨‹è¯»å–ç”Ÿæ•ˆ
     Edit_Config_Info(&config_info);
 
-    cmd_SendReData(peer, IAP_Data->seq, rtn_cmd02, 0, NULL);
+    // ç›´æ¥åº”ç­”ï¼Œéšåå»¶æ—¶ 1 ç§’å¤ä½
+    iap_cmd_send_response(peer, IAP_Data->seq, rtn_cmd02, 0, NULL);
+
+    HAL_IWDG_Refresh(&hiwdg);
+    osDelay(1000);
+    NVIC_SystemReset();
 }
 
 /**
- * @brief ±¨¸æ¹Ì¼ş×´Ì¬
+ * @brief æŠ¥å‘Šå›ºä»¶çŠ¶æ€ï¼ˆ0x03ï¼‰
  *
- * @param IAP_Data IAPÊı¾İ°ü
+ * @param IAP_Data IAPæ•°æ®åŒ…
  */
 static void cmd_ReportFirmwareStatus_03(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
-    SysInfo_t config_info = *((SysInfo_t *)ADDR_CONFIG_SECTOR);
+    SysInfo_t config_info;
+    Load_Config_Info(&config_info);
 
-    uint32_t ReData[11] = {0};
-    ReData[0] = config_info.app_info.size;                                                  // ¹Ì¼ş´óĞ¡
-    ReData[1] = config_info.app_info.crc32;                                                 // ¹Ì¼şCRC32
-    memcpy(ReData + 2, config_info.app_info.version, sizeof(config_info.app_info.version)); // ¹Ì¼ş°æ±¾ĞÅÏ¢
-    ReData[10] = config_info.update_sta;
+    uint32_t ReData[8] = {0};
+    ReData[0] = config_info.app_info.size;  // ä¸»å¡å›ºä»¶å¤§å°
+    ReData[1] = config_info.app_info.crc32; // ä¸»å¡å›ºä»¶CRC32
+    ReData[2] = config_info.update_sta;     // ä¸»å¡å‡çº§çŠ¶æ€
+    ReData[3] = 0U;                         // å•å¡ï¼šä»å¡ç¦»çº¿
+    ReData[4] = IAP_MODE_UNKNOWN;           // å•å¡ï¼šä»å¡æ¨¡å¼æœªçŸ¥
+    ReData[5] = 0U;                         // ä»å¡å›ºä»¶å¤§å°
+    ReData[6] = 0U;                         // ä»å¡å›ºä»¶CRC32
+    ReData[7] = IAP_UPDATE_UNKNOWN;         // ä»å¡å‡çº§çŠ¶æ€æœªçŸ¥
 
-    cmd_SendReData(peer, IAP_Data->seq, rtn_cmd03, U32_LEN(sizeof(ReData)), ReData);
+    iap_cmd_send_response(peer, IAP_Data->seq, rtn_cmd03, U32_LEN(sizeof(ReData)), ReData);
 }
 
 /**
- * @brief ×¼±¸Éı¼¶
+ * @brief å‡†å¤‡å‡çº§ï¼ˆ0x04ï¼‰
  *
- * @param IAP_Data IAPÊı¾İ°ü
+ * @param IAP_Data IAPæ•°æ®åŒ…
  */
 static void cmd_PrepareUpgrade_04(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
-    // main appÎŞÉı¼¶
+    // main app æ— å‡çº§ï¼Œè¿”å› busy / çŠ¶æ€ä¸å…è®¸
+    uint32_t status = iap_status_busy;
+    iap_cmd_send_response(peer, IAP_Data->seq, rtn_cmd04, U32_LEN(sizeof(status)), &status);
 }
 
 /**
- * @brief  ·¢ËÍÉı¼¶°ü
+ * @brief  å‘é€å‡çº§åŒ…ï¼ˆ0x05ï¼‰
  *
- * @param  IAP_Data: IAPÊı¾İ°ü
+ * @param  IAP_Data: IAPæ•°æ®åŒ…
  */
 static void cmd_SendUpgradePackage_05(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
-    // main appÎŞÉı¼¶
+    // main app æ— å‡çº§ï¼Œå¿½ç•¥
+    (void)peer;
+    (void)IAP_Data;
 }
 
 /**
- * @brief  ½øÈë»Ö¸´Ä£Ê½
+ * @brief  è¿›å…¥æ¢å¤æ¨¡å¼ï¼ˆ0x06ï¼‰
  *
- * @param  IAP_Data: IAPÊı¾İ°ü
+ * @param  IAP_Data: IAPæ•°æ®åŒ…
  */
 static void cmd_EnterRecoveryMode_06(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
+    SysInfo_t config_info;
+    Load_Config_Info(&config_info);
+
+    // ä¸»å¡è§’è‰² + åŒæ­¥å½“å‰è¿è¡Œæ€ç½‘ç»œå‚æ•°åˆ° Sector1
+    config_info.role = IAP_ROLE_MASTER;
+    memcpy(config_info.net_cfg.ip, AIO_Parameter.AIOIp, sizeof(config_info.net_cfg.ip));
+    memcpy(config_info.net_cfg.mask, AIO_Parameter.AIOMask, sizeof(config_info.net_cfg.mask));
+    memcpy(config_info.net_cfg.gw, AIO_Parameter.AIOGateway, sizeof(config_info.net_cfg.gw));
+    config_info.net_cfg.port = ((uint32_t)AIO_Parameter.AIOPort[0] << 8) | (uint32_t)AIO_Parameter.AIOPort[1];
+    Edit_Config_Info(&config_info);
+
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, FLAG_FORCE_UPDATE);
 
-    cmd_SendReData(peer, IAP_Data->seq, rtn_cmd06, 0, NULL);
+    iap_cmd_send_response(peer, IAP_Data->seq, rtn_cmd06, 0, NULL);
+
+    HAL_IWDG_Refresh(&hiwdg);
+    osDelay(1000);
+    NVIC_SystemReset();
 }
 
 /**
- * @brief  ÖØĞÂÆô¶¯
+ * @brief é‡æ–°å¯åŠ¨ï¼ˆ0x07ï¼‰
  *
- * @param  IAP_Data: IAPÊı¾İ°ü
+ * @param  IAP_Data: IAPæ•°æ®åŒ…
  */
 static void cmd_Restart_07(udp_peer_t *peer, iap_frame_t *IAP_Data)
 {
-    cmd_SendReData(peer, IAP_Data->seq, rtn_cmd07, 0, NULL);
+    uint32_t status = iap_status_ok;
+
+    iap_cmd_send_response(peer, IAP_Data->seq, rtn_cmd07, U32_LEN(sizeof(status)), &status);
     HAL_IWDG_Refresh(&hiwdg);
 
     osDelay(1000);
@@ -207,17 +246,18 @@ static void cmd_Restart_07(udp_peer_t *peer, iap_frame_t *IAP_Data)
     NVIC_SystemReset();
 }
 
-#include "string.h"
-#include "tcp_server.h"
-
 /**
- * @brief ¶ÁÈ¡config_infoµÄÍøÂçĞÅÏ¢Ğ´ÈëmainAPPÖĞµÄ´¢´æÆ÷
+ * @brief è¯»å–config_infoçš„ç½‘ç»œä¿¡æ¯å†™å…¥mainAPPä¸­çš„å‚¨å­˜å™¨
  *
- * @note ÊÊÓÃÓÚ38333024¿ØÖÆ¿¨-´¢´æÆ÷:w25q256
+ * @note é€‚ç”¨äº38333024æ§åˆ¶å¡-å‚¨å­˜å™¨:w25q256
  */
 void Git_info_To_mainAPP(AIO_Parameter_t *param_tmp)
 {
-    SysInfo_t config_info = *((SysInfo_t *)ADDR_CONFIG_SECTOR);
+    if (param_tmp == NULL)
+        return;
+
+    SysInfo_t config_info;
+    Load_Config_Info(&config_info);
 
     memcpy(param_tmp->AIOIp, config_info.net_cfg.ip, 4);
     memcpy(param_tmp->AIOMask, config_info.net_cfg.mask, 4);
@@ -227,19 +267,22 @@ void Git_info_To_mainAPP(AIO_Parameter_t *param_tmp)
 }
 
 /**
- * @brief  »ñÈ¡mainAPPÍøÂçĞÅÏ¢Ğ´Èëconfig_info
+ * @brief  è·å–mainAPPç½‘ç»œä¿¡æ¯å†™å…¥config_info
  *
- * @note ÓÃÓÚmainappĞ­ÒéĞŞ¸ÄÏµÍ³IPĞÅÏ¢Ê±£¬½«ĞŞ¸ÄºóµÄĞÅÏ¢Ğ´Èëconfig_info
+ * @note ç”¨äºmainappåè®®ä¿®æ”¹ç³»ç»ŸIPä¿¡æ¯æ—¶ï¼Œå°†ä¿®æ”¹åçš„ä¿¡æ¯å†™å…¥config_info
  */
-
 void Git_mianAPP_To_info(AIO_Parameter_t *param)
 {
-    SysInfo_t config_info = *((SysInfo_t *)ADDR_CONFIG_SECTOR);
+    if (param == NULL)
+        return;
+
+    SysInfo_t config_info;
+    Load_Config_Info(&config_info);
 
     memcpy(config_info.net_cfg.ip, param->AIOIp, 4);
     memcpy(config_info.net_cfg.mask, param->AIOMask, 4);
     memcpy(config_info.net_cfg.gw, param->AIOGateway, 4);
-    config_info.net_cfg.port = ((param->AIOPort[0] << 8) | param->AIOPort[1]) & 0xFFFF;
+    config_info.net_cfg.port = ((uint32_t)param->AIOPort[0] << 8 | param->AIOPort[1]) & 0xFFFFU;
 
     Edit_Config_Info(&config_info);
 }

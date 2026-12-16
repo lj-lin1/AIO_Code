@@ -17,4 +17,10 @@ extern uint8_t key_light_count;
 
 void Key_Task(void *argument);
 
+/* 工厂测试接口 */
+void FactoryTest_InjectKey(void);
+void FactoryTest_SetColor(uint8_t color);
+void FactoryTest_SetAging(void);
+void FactoryTest_Exit(void);
+
 #endif // !BSP_KEY_KEY_H
