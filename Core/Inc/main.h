@@ -36,6 +36,7 @@ extern "C" {
 #include "hub75.h"
 #include "stm32f4xx.h"
 #include "string.h"
+#include "stdio.h"
 /* USER CODE END Includes */
 
 /* Exported types ------------------------------------------------------------*/
@@ -47,239 +48,71 @@ typedef uint8_t u8;
 
 /* Exported constants --------------------------------------------------------*/
 /* USER CODE BEGIN EC */
+#define W25QXXIPADDR   32 * 1024 * 1024 - 4096 * 2 // W25QXX IPµÿ÷∑
+#define W25QXXDEVICE   32 * 1024 * 1024 - 4096     // W25QXX …Ë±∏≤Œ ˝µÿ÷∑
 
+#define AIO_DEVICE_NUM 5 // …Ë±∏ ˝¡ø
+
+enum {
+    E4 = 0, // µÁ∂Ø¿∏∏Àª˙
+    E6 = 1, // –≈œ¢œ‘ æ∆¡
+    E7 = 2, // Õ®–––≈∫≈µ∆
+    E8 = 3, // ±®æØ∆˜
+    F4 = 4, // ”Ô“Ù≤•±®
+};
 /* USER CODE END EC */
 
 /* Exported macro ------------------------------------------------------------*/
 /* USER CODE BEGIN EM */
+typedef struct __attribute__((packed)) {
+    uint8_t LaneHex[5];           // ≥µµ¿HEX ±‡¬Î
+    uint8_t Certificationinfo[8]; // …Ë±∏—È÷§–≈œ¢
+    uint8_t Reserved1[2];         // ±£¡Ù
+    uint8_t ServerIP1[4];         // Õ‚≥°øÿ÷∆∑˛ŒÒ∂ÀIP(TCP)
+    uint8_t ServerPort1[2];       // Õ‚≥°øÿ÷∆∑˛ŒÒ∂À∂Àø⁄(TCP)
+    uint8_t ServerIP2[4];         // œµÕ≥…˝º∂∑˛ŒÒ∂ÀIP(UDP)
+    uint8_t ServerPort2[2];       // œµÕ≥…˝º∂∑˛ŒÒ∂À∂Àø⁄(UDP)
+    uint8_t ServerIP3[4];         // ±£¡Ù
+    uint8_t ServerPort3[2];       // ±£¡Ù
+    uint8_t MQTTIp[4];            // MQTT∑˛ŒÒIPµÿ÷∑
+    uint8_t MQTTPort[2];          // MQTT∑˛ŒÒ∂Àø⁄
+    uint8_t MQTTUser[10];         // MQTT”√ªß√˚
+    uint8_t MQTTPass[10];         // MQTT√‹¬Î
+    uint8_t MQTTQos;              // MQTT Qos(‘§¡Ù)
+    uint8_t NtpIp[4];             // ∂‘ ±∑˛ŒÒ∆˜IP
+    uint8_t AIOIp[4];             // …Ë±∏IP
+    uint8_t AIOPort[2];           // …Ë±∏∂Àø⁄
+    uint8_t AIOGateway[4];        // …Ë±∏Õ¯πÿ
+    uint8_t AIOMask[4];           // …Ë±∏◊”Õ¯—⁄¬Î
+    uint8_t Reserved2[2];         // ±£¡Ù
+} AIO_Parameter_t;
 
+typedef union {
+    uint8_t Data[11];
+    uint8_t FiterTime; // π˝¬À ±º‰
+    uint8_t FontLine;  // …Ë÷√œ‘ æ–– ˝£∫01H~06H£¨00H-◊‘  ”¶
+} UserData_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t DeviceType;  // …Ë±∏¿‡–Õ
+    uint8_t DeviceIndex; // …Ë±∏–Ú∫≈
+    UserData_t UserData; // ”√ªß ˝æ›
+} device_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t DevNum; // …Ë±∏ ˝¡ø
+    device_t Dev[AIO_DEVICE_NUM];
+} AIO_Device_t;
+
+extern AIO_Parameter_t AIO_Parameter;
+extern AIO_Device_t AIO_Device;
 /* USER CODE END EM */
 
 /* Exported functions prototypes ---------------------------------------------*/
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
-#define LAT(a)                                              \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOD, GPIO_PIN_3, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOD, GPIO_PIN_3, GPIO_PIN_RESET)
 
-#define SCK(a)                                              \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOD, GPIO_PIN_1, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOD, GPIO_PIN_1, GPIO_PIN_RESET)
-
-#define OE(a)                                               \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOD, GPIO_PIN_0, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOD, GPIO_PIN_0, GPIO_PIN_RESET)
-
-/////////////////////////////////////////////
-// Â∏¶ÂèÇÂÆèÔºåÂèØ‰ª•ÂÉèÂÜÖËÅîÂáΩÊï∞‰∏ÄÊ†∑‰ΩøÁî®
-/////////////////////////////////////////////
-#define LED_R1(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_9, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_9, GPIO_PIN_RESET)
-
-#define LED_G1(a)                                            \
-    if (a)                                                   \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_10, GPIO_PIN_SET); \
-    else                                                     \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_10, GPIO_PIN_RESET)
-
-#define LED_B1(a)                                            \
-    if (a)                                                   \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_12, GPIO_PIN_SET); \
-    else                                                     \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_12, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R2(a)                                            \
-    if (a)                                                   \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_15, GPIO_PIN_SET); \
-    else                                                     \
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_15, GPIO_PIN_RESET)
-
-#define LED_G2(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_RESET)
-
-#define LED_B2(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R3(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_RESET)
-
-#define LED_G3(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_RESET)
-
-#define LED_B3(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_0, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_0, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R4(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_1, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_1, GPIO_PIN_RESET)
-
-#define LED_G4(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_2, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_2, GPIO_PIN_RESET)
-
-#define LED_B4(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_3, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_3, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R5(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_4, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_4, GPIO_PIN_RESET)
-
-#define LED_G5(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_5, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_5, GPIO_PIN_RESET)
-
-#define LED_B5(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_6, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_6, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R6(a)                                            \
-    if (a)                                                   \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET); \
-    else                                                     \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET)
-
-#define LED_G6(a)                                            \
-    if (a)                                                   \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_14, GPIO_PIN_SET); \
-    else                                                     \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_14, GPIO_PIN_RESET)
-
-#define LED_B6(a)                                            \
-    if (a)                                                   \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_15, GPIO_PIN_SET); \
-    else                                                     \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_15, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R7(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_0, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_0, GPIO_PIN_RESET)
-
-#define LED_G7(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_1, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_1, GPIO_PIN_RESET)
-
-#define LED_B7(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_2, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_2, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R8(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_3, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_3, GPIO_PIN_RESET)
-
-#define LED_G8(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_4, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_4, GPIO_PIN_RESET)
-
-#define LED_B8(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_5, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_5, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R9(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_6, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_6, GPIO_PIN_RESET)
-
-#define LED_G9(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_7, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_7, GPIO_PIN_RESET)
-
-#define LED_B9(a)                                           \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_8, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_8, GPIO_PIN_RESET)
-/////////////////////////////////////////////
-/////////////////////////////////////////////
-#define LED_R10(a)                                          \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_9, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_9, GPIO_PIN_RESET)
-
-#define LED_G10(a)                                           \
-    if (a)                                                   \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_SET); \
-    else                                                     \
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_RESET)
-
-#define LED_B10(a)                                          \
-    if (a)                                                  \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_SET); \
-    else                                                    \
-        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_RESET)
-
-#define LA_ON  HAL_GPIO_WritePin(GPIOD, GPIO_PIN_4, GPIO_PIN_SET)
-#define LA_OFF HAL_GPIO_WritePin(GPIOD, GPIO_PIN_4, GPIO_PIN_RESET)
-
-#define LB_ON  HAL_GPIO_WritePin(GPIOD, GPIO_PIN_5, GPIO_PIN_SET)
-#define LB_OFF HAL_GPIO_WritePin(GPIOD, GPIO_PIN_5, GPIO_PIN_RESET)
-
-#define LC_ON  HAL_GPIO_WritePin(GPIOD, GPIO_PIN_6, GPIO_PIN_SET)
-#define LC_OFF HAL_GPIO_WritePin(GPIOD, GPIO_PIN_6, GPIO_PIN_RESET)
-
-#define LD_ON  HAL_GPIO_WritePin(GPIOD, GPIO_PIN_7, GPIO_PIN_SET)
-#define LD_OFF HAL_GPIO_WritePin(GPIOD, GPIO_PIN_7, GPIO_PIN_RESET)
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
@@ -406,7 +239,7 @@ void Error_Handler(void);
 #define BITBAND(addr, bitnum)  ((addr & 0xF0000000) + 0x2000000 + ((addr & 0xFFFFF) << 5) + (bitnum << 2))
 #define MEM_ADDR(addr)         *((volatile unsigned long *)(addr))
 #define BIT_ADDR(addr, bitnum) MEM_ADDR(BITBAND(addr, bitnum))
-// IOÂè£Âú∞ÂùÄÊò†Â∞Ñ
+// IOø⁄µÿ÷∑”≥…‰
 #define GPIOA_ODR_Addr (GPIOA_BASE + 20) // 0x40020014
 #define GPIOB_ODR_Addr (GPIOB_BASE + 20) // 0x40020414
 #define GPIOC_ODR_Addr (GPIOC_BASE + 20) // 0x40020814
@@ -427,34 +260,34 @@ void Error_Handler(void);
 #define GPIOH_IDR_Addr (GPIOH_BASE + 16) // 0x40021C10
 #define GPIOI_IDR_Addr (GPIOI_BASE + 16) // 0x40022010
 
-// IOÂè£Êìç‰Ωú,Âè™ÂØπÂçï‰∏ÄÁöÑIOÂè£!
-// Á°Æ‰øùnÁöÑÂÄºÂ∞è‰∫é16!
-#define PAout(n) BIT_ADDR(GPIOA_ODR_Addr, n) // ËæìÂá∫
-#define PAin(n)  BIT_ADDR(GPIOA_IDR_Addr, n) // ËæìÂÖ•
+// IOø⁄≤Ÿ◊˜,÷ª∂‘µ•“ªµƒIOø⁄!
+// »∑±£nµƒ÷µ–°”⁄16!
+#define PAout(n) BIT_ADDR(GPIOA_ODR_Addr, n) //  ‰≥ˆ
+#define PAin(n)  BIT_ADDR(GPIOA_IDR_Addr, n) //  ‰»Î
 
-#define PBout(n) BIT_ADDR(GPIOB_ODR_Addr, n) // ËæìÂá∫
-#define PBin(n)  BIT_ADDR(GPIOB_IDR_Addr, n) // ËæìÂÖ•
+#define PBout(n) BIT_ADDR(GPIOB_ODR_Addr, n) //  ‰≥ˆ
+#define PBin(n)  BIT_ADDR(GPIOB_IDR_Addr, n) //  ‰»Î
 
-#define PCout(n) BIT_ADDR(GPIOC_ODR_Addr, n) // ËæìÂá∫
-#define PCin(n)  BIT_ADDR(GPIOC_IDR_Addr, n) // ËæìÂÖ•
+#define PCout(n) BIT_ADDR(GPIOC_ODR_Addr, n) //  ‰≥ˆ
+#define PCin(n)  BIT_ADDR(GPIOC_IDR_Addr, n) //  ‰»Î
 
-#define PDout(n) BIT_ADDR(GPIOD_ODR_Addr, n) // ËæìÂá∫
-#define PDin(n)  BIT_ADDR(GPIOD_IDR_Addr, n) // ËæìÂÖ•
+#define PDout(n) BIT_ADDR(GPIOD_ODR_Addr, n) //  ‰≥ˆ
+#define PDin(n)  BIT_ADDR(GPIOD_IDR_Addr, n) //  ‰»Î
 
-#define PEout(n) BIT_ADDR(GPIOE_ODR_Addr, n) // ËæìÂá∫
-#define PEin(n)  BIT_ADDR(GPIOE_IDR_Addr, n) // ËæìÂÖ•
+#define PEout(n) BIT_ADDR(GPIOE_ODR_Addr, n) //  ‰≥ˆ
+#define PEin(n)  BIT_ADDR(GPIOE_IDR_Addr, n) //  ‰»Î
 
-#define PFout(n) BIT_ADDR(GPIOF_ODR_Addr, n) // ËæìÂá∫
-#define PFin(n)  BIT_ADDR(GPIOF_IDR_Addr, n) // ËæìÂÖ•
+#define PFout(n) BIT_ADDR(GPIOF_ODR_Addr, n) //  ‰≥ˆ
+#define PFin(n)  BIT_ADDR(GPIOF_IDR_Addr, n) //  ‰»Î
 
-#define PGout(n) BIT_ADDR(GPIOG_ODR_Addr, n) // ËæìÂá∫
-#define PGin(n)  BIT_ADDR(GPIOG_IDR_Addr, n) // ËæìÂÖ•
+#define PGout(n) BIT_ADDR(GPIOG_ODR_Addr, n) //  ‰≥ˆ
+#define PGin(n)  BIT_ADDR(GPIOG_IDR_Addr, n) //  ‰»Î
 
-#define PHout(n) BIT_ADDR(GPIOH_ODR_Addr, n) // ËæìÂá∫
-#define PHin(n)  BIT_ADDR(GPIOH_IDR_Addr, n) // ËæìÂÖ•
+#define PHout(n) BIT_ADDR(GPIOH_ODR_Addr, n) //  ‰≥ˆ
+#define PHin(n)  BIT_ADDR(GPIOH_IDR_Addr, n) //  ‰»Î
 
-#define PIout(n) BIT_ADDR(GPIOI_ODR_Addr, n) // ËæìÂá∫
-#define PIin(n)  BIT_ADDR(GPIOI_IDR_Addr, n) // ËæìÂÖ•
+#define PIout(n) BIT_ADDR(GPIOI_ODR_Addr, n) //  ‰≥ˆ
+#define PIin(n)  BIT_ADDR(GPIOI_IDR_Addr, n) //  ‰»Î
 
 /* USER CODE END Private defines */
 

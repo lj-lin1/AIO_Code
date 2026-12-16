@@ -1,108 +1,81 @@
 #include "net_manager.h"
-#include "RingBuffer.h"
-#include "cmd.h"
-#include "cmsis_os2.h"
-#include "tcp_server.h"
-#include <string.h>
+#include "iap_cmd.h"
+#include "tcp_client.h"
+#include "w25qxx.h"
 
-/* ================= ÂèÇÊï∞ ================= */
+uint8_t F407_MAC[6] = {0};
 
-#define NET_EVT_RX (1U << 0)
-#define NET_EVT_CLOSE (1U << 1)
-
-#define HEARTBEAT_TIMEOUT_MS 15000
-
-extern RingBuffer netRecvBuf;
-extern uint32_t g_ms_tick;
-extern tcp_session_t *g_session;
-
-osEventFlagsId_t g_netEvent;
-
-/* ================= Áä∂ÊÄÅÊú∫ ================= */
-
-typedef enum
+void PowerOnIpSet(void)
 {
-    NET_STATE_IDLE = 0,
-    NET_STATE_CONNECTED,
-    NET_STATE_LOST
-} net_state_t;
+    AIO_Parameter_t temp_para = {0};
+    uint8_t reserved[2] = {0};
 
-static net_state_t g_netState = NET_STATE_IDLE;
+    uint32_t sn0 = *(volatile uint32_t *)(0x1FFF7A10); // ªÒ»°STM32µƒŒ®“ªIDµƒ«∞24Œª◊˜Œ™MACµÿ÷∑∫Û»˝◊÷Ω⁄
+    // MACµÿ÷∑…Ë÷√(∏ﬂ»˝◊÷Ω⁄πÃ∂®Œ™:2.0.0,µÕ»˝◊÷Ω⁄”√STM32Œ®“ªID)
+    F407_MAC[0] = 0xD0; // ∏ﬂ»˝◊÷Ω⁄(IEEE≥∆÷ÆŒ™◊È÷ØŒ®“ªID,OUI)µÿ÷∑πÃ∂®Œ™:2.0.0
+    F407_MAC[1] = 0xE0; // ∏ﬂ»˝Œª «∆ªπ˚µÁƒ‘µƒMACµÿ÷∑
+    F407_MAC[2] = 0x40;
+    F407_MAC[3] = (sn0 >> 16) & 0XFF; // µÕ»˝◊÷Ω⁄”√STM32µƒŒ®“ªID
+    F407_MAC[4] = (sn0 >> 8) & 0XFFF;
+    F407_MAC[5] = sn0 & 0XFF;
 
-/* ================= ‰∏öÂä°Â§ÑÁêÜ ================= */
+    // ∏¸∏ƒŒ™flash
+    W25Q256_Read(W25QXXIPADDR, (uint8_t *)&temp_para, sizeof(AIO_Parameter_t));
 
-static void Net_HandleRx(uint8_t *buf, uint16_t len)
-{
-    /* ÂøÉË∑≥ÂåÖ */
-    if (len == 6 && memcmp(buf, "PING\r\n", 6) == 0)
+    if ((memcmp(temp_para.Reserved1, reserved, 2) == 0) && (memcmp(temp_para.Reserved2, reserved, 2) == 0))
     {
-        Net_Send((uint8_t *)"PONG\r\n", 6);
-        return;
-    }
-
-    cmd_check(buf, len);
-    Net_Send(buf, len); // ÂõûÊòæ
-}
-
-/* ================= Áä∂ÊÄÅÊú∫È©±Âä® ================= */
-
-static void Net_StateMachine(uint32_t flags)
-{
-    /* -------- TCP Êñ≠ÂºÄÔºàÂîØ‰∏ÄÂÖ•Âè£Ôºâ -------- */
-    if (flags & NET_EVT_CLOSE)
-    {
-        g_netState = NET_STATE_IDLE;
-        return;
-    }
-
-    /* -------- TCP Â∑≤Â≠òÂú® -------- */
-    if (g_session)
-    {
-        /* ÊúâÊï∞ÊçÆ ‚Üí ‰∏ÄÂÆöÊÅ¢Â§ç CONNECTED */
-        if (flags & NET_EVT_RX)
-        {
-            g_netState = NET_STATE_CONNECTED;
-
-            uint8_t buf[256] = {0};
-            while (!RB_IsEmpty(&netRecvBuf))
-            {
-                uint16_t len = RB_GetByte_Bulk(&netRecvBuf,
-                                               buf,
-                                               sizeof(buf));
-                Net_HandleRx(buf, len);
-            }
-        }
-
-        /* ÂøÉË∑≥Ê£ÄÊµãÔºà‰∏çÈòªÊñ≠Ôºâ */
-        if (g_ms_tick - g_session->last_rx_time > HEARTBEAT_TIMEOUT_MS)
-        {
-            if (g_netState == NET_STATE_CONNECTED)
-            {
-                g_netState = NET_STATE_LOST;
-            }
-        }
+        Git_info_To_mainAPP(&temp_para);
+        memcpy(&AIO_Parameter, &temp_para, sizeof(AIO_Parameter_t));
     }
     else
     {
-        g_netState = NET_STATE_IDLE;
+        AIO_Parameter.ServerIP1[0] = 192;
+        AIO_Parameter.ServerIP1[1] = 168;
+        AIO_Parameter.ServerIP1[2] = 114;
+        AIO_Parameter.ServerIP1[3] = 120;
+
+        AIO_Parameter.ServerPort1[0] = 0x25;
+        AIO_Parameter.ServerPort1[1] = 0x3A;
+
+        Git_info_To_mainAPP(&AIO_Parameter);
+        W25Q256_WriteAutoErase(W25QXXIPADDR, (uint8_t *)&AIO_Parameter, sizeof(AIO_Parameter_t));
     }
+    TCP_Client_SetServer(AIO_Parameter.ServerIP1[0], AIO_Parameter.ServerIP1[1], AIO_Parameter.ServerIP1[2],
+                         AIO_Parameter.ServerIP1[3], AIO_Parameter.ServerPort1[0] << 8 | AIO_Parameter.ServerPort1[1]);
 }
 
-/* ================= ‰ªªÂä°ÂÖ•Âè£ ================= */
-
-void Net_Manager_Task(void *argument)
+void PowerOnDevSet(void)
 {
-    g_netEvent = osEventFlagsNew(NULL);
-    TCP_Server_Init();
+    AIO_Device_t temp_dev = {0};
 
-    for (;;)
+    W25Q256_Read(W25QXXDEVICE, (uint8_t *)&temp_dev, sizeof(AIO_Device_t));
+
+    if (temp_dev.DevNum == AIO_DEVICE_NUM)
     {
-        uint32_t flags = osEventFlagsWait(
-            g_netEvent,
-            NET_EVT_RX | NET_EVT_CLOSE,
-            osFlagsWaitAny,
-            100);
+        memcpy(&AIO_Device, &temp_dev, sizeof(AIO_Device_t));
+    }
+    else
+    {
+        temp_dev.DevNum = AIO_DEVICE_NUM;
 
-        Net_StateMachine(flags);
+        temp_dev.Dev[E4].DeviceType = 0XE4;
+        temp_dev.Dev[E4].DeviceIndex = 0;
+
+        temp_dev.Dev[E6].DeviceType = 0XE6;
+        temp_dev.Dev[E6].DeviceIndex = 0;
+        temp_dev.Dev[E6].UserData.FontLine = 0x06;
+
+        temp_dev.Dev[E7].DeviceType = 0XE7;
+        temp_dev.Dev[E7].DeviceIndex = 0;
+
+        temp_dev.Dev[E8].DeviceType = 0XE8;
+        temp_dev.Dev[E8].DeviceIndex = 0;
+
+        temp_dev.Dev[F4].DeviceType = 0XF4;
+        temp_dev.Dev[F4].DeviceIndex = 0;
+
+        memcpy(&AIO_Device, &temp_dev, sizeof(AIO_Device_t));
+
+        W25Q256_WriteAutoErase(W25QXXDEVICE, (uint8_t *)&temp_dev, sizeof(AIO_Device_t));
     }
 }

@@ -23,8 +23,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "IOCtrl.h"
 #include "display.h"
 #include "dp83848.h"
+#include "key.h"
 #include "main.h"
 #include "tim.h"
 
@@ -436,5 +438,22 @@ void USART6_IRQHandler(void)
 /* USER CODE BEGIN 1 */
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
+    if (GPIO_Pin == KEY_Pin)
+    {
+        key_info.cnt++;
+        key_info.time = HAL_GetTick();
+    }
+    if (GPIO_Pin == S1_Pin)
+    {
+        osEventFlagsSet(S1_GPIO_Port, S1_EVENT);
+    }
+    if (GPIO_Pin == S2_Pin)
+    {
+        osEventFlagsSet(S2_GPIO_Port, S2_EVENT);
+    }
+    if (GPIO_Pin == S3_Pin)
+    {
+        osEventFlagsSet(S3_GPIO_Port, S3_EVENT);
+    }
 }
 /* USER CODE END 1 */

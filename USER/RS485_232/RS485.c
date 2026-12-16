@@ -1,14 +1,16 @@
 #include "rs485.h"
+#include "Motor.h"
+#include "RingBuffer.h"
+#include "tcp_server_cmd.h"
 #include <string.h>
-#include "cmd.h"
 
-/* ================= 外部句柄 ================= */
+/* ================= 全局缓冲区 ================= */
 
-extern UART_HandleTypeDef huart1;
+RingBuffer RS485_BUFFER = {0};
 
 /* ================= 静态资源 ================= */
 
-static uint8_t rs485_rx_dma_buf[RS485_RX_DMA_LEN];
+uint8_t rs485_rx_dma_buf[RS485_RX_DMA_LEN];
 static uint8_t rs485_frame_buf[RS485_RX_DMA_LEN];
 
 static QueueHandle_t rs485_rx_queue;
@@ -18,12 +20,12 @@ static SemaphoreHandle_t rs485_tx_sem;
 
 static inline void RS485_DE_Tx(void)
 {
-    HAL_GPIO_WritePin(RS485_DE_GPIO_Port, RS485_DE_Pin, GPIO_PIN_SET);
+    RS485_DE_GPIO_Port->BSRR = (uint32_t)RS485_DE_Pin;
 }
 
 static inline void RS485_DE_Rx(void)
 {
-    HAL_GPIO_WritePin(RS485_DE_GPIO_Port, RS485_DE_Pin, GPIO_PIN_RESET);
+    RS485_DE_GPIO_Port->BSRR = (uint32_t)RS485_DE_Pin << 16;
 }
 
 /* ================= 初始化 ================= */
@@ -34,7 +36,7 @@ void RS485_Init(void)
     RS485_DE_Rx();
 
     /* 队列：ISR → 任务（传帧长度） */
-    rs485_rx_queue = xQueueCreate(4, sizeof(uint16_t));
+    rs485_rx_queue = xQueueCreate(10, sizeof(uint16_t));
 
     /* 发送互斥 */
     rs485_tx_sem = xSemaphoreCreateBinary();
@@ -69,6 +71,8 @@ void RS485_RxEventFromISR(UART_HandleTypeDef *huart,
 
 /* ================= FreeRTOS 接收任务 ================= */
 
+HAL_StatusTypeDef re485_rellay;
+
 void RS485_Task(void *argument)
 {
     uint16_t len = 0;
@@ -88,11 +92,10 @@ void RS485_Task(void *argument)
             __HAL_DMA_DISABLE_IT(RS485_UART.hdmarx, DMA_IT_HT);
 
             /* ================= 协议解析区 ================= */
-            /* rs485_frame_buf[0..len-1] */
-            /* 例如：
-               Modbus_RTU_Parse(rs485_frame_buf, len);
-            */
+            RB_PutByte_Bulk(&RS485_BUFFER, rs485_frame_buf, len);
+            osSemaphoreRelease(MotorData_Semaphore);
         }
+        osDelay(5);
     }
 }
 
