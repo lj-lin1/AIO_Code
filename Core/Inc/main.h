@@ -36,6 +36,7 @@ extern "C" {
 #include "hub75.h"
 #include "stm32f4xx.h"
 #include "string.h"
+#include "stdio.h"
 /* USER CODE END Includes */
 
 /* Exported types ------------------------------------------------------------*/

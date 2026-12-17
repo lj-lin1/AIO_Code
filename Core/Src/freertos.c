@@ -90,7 +90,7 @@ const osThreadAttr_t IOCtrlTask_attributes = {
 osThreadId_t TestKeyTaskHandle;
 const osThreadAttr_t TestKeyTask_attributes = {
     .name = "TestKeyTask",
-    .stack_size = 128 * 4,
+    .stack_size = 256 * 4,
     .priority = (osPriority_t)osPriorityLow2,
 };
 
@@ -209,7 +209,7 @@ void MX_FREERTOS_Init(void)
     configASSERT(ledTaskHandle != NULL);
     IOCtrlTaskHandle = osThreadNew(BSP_S123_Task, NULL, &IOCtrlTask_attributes);
     configASSERT(IOCtrlTaskHandle != NULL);
-    TestKeyTaskHandle = osThreadNew(TestKey_Task, NULL, &TestKeyTask_attributes);
+    TestKeyTaskHandle = osThreadNew(Key_Task, NULL, &TestKeyTask_attributes);
     configASSERT(TestKeyTaskHandle != NULL);
     Display_TaskHandle = osThreadNew(Display_Task, NULL, &Display_Task_attributes);
     configASSERT(Display_TaskHandle != NULL);

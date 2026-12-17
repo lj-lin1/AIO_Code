@@ -2,6 +2,7 @@
 #include "cmsis_os2.h"
 #include "display.h"
 #include "hub75.h"
+#include "key.h"
 #include "w25qxx.h"
 
 _Func func = {
@@ -569,4 +570,5 @@ void PowerOnFuncSet(void)
     }
 
     light_level = func.ft_light;
+    key_light_count = light_level;
 }
