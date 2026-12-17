@@ -77,9 +77,10 @@ typedef enum {
 // 字样
 typedef struct {
     uint8_t FuncFlag[9];
-    FontSize_t ft_size; // 字号
-    FontType_t ft_type; // 字型
-    uint8_t ft_light;   // 字体亮度
+    FontSize_t ft_size;   // 字号
+    FontType_t ft_type;   // 字型
+    uint8_t ft_light;     // 字体亮度
+    uint8_t ft_max_light; // 字体最大亮度
 } _Func;
 
 extern _Func func;

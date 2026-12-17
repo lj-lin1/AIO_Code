@@ -1,29 +1,28 @@
 #include "udp_manager.h"
 #include "udp_app.h"
 
-extern osEventFlagsId_t iap_netEvent;
-extern osSemaphoreId_t udpRxSem;
 extern osMessageQueueId_t udpRxQueue;
 
 void UDP_Manager_Task(void *argument)
 {
-    iap_netEvent = osEventFlagsNew(NULL);
-    udpRxSem = osSemaphoreNew(1, 0, NULL);
-    udpRxQueue = osMessageQueueNew(10, sizeof(udp_peer_t), NULL);
+    (void)argument;
+
+    udpRxQueue = osMessageQueueNew(8, sizeof(udp_rx_item_t), NULL);
 
     for (;;)
     {
-        uint32_t flags = osEventFlagsWait(
-            iap_netEvent,
-            NET_EVT_UDP_RX,
-            osFlagsWaitAny,
-            200);
-
-        if (flags & NET_EVT_UDP_RX)
+        // 队列满时先不取新包，等 Iap_Task 消费，避免长度信息丢失造成错位
+        if (osMessageQueueGetSpace(udpRxQueue) == 0U)
         {
-            osSemaphoreRelease(udpRxSem);
+            osDelay(1);
+            continue;
         }
 
-        osDelay(10);
+        udp_rx_item_t item;
+        if (UDP_Recv(&item.peer, &item.len))
+        {
+            (void)osMessageQueuePut(udpRxQueue, &item, 0, 0);
+        }
+        osDelay(1);
     }
 }

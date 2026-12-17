@@ -1,5 +1,6 @@
 #include "render.h"
 #include "cmsis_os2.h"
+#include "config_info.h"
 #include "display.h"
 #include "hub75.h"
 #include "key.h"
@@ -552,6 +553,7 @@ void PowerOnFuncSet(void)
 {
     uint8_t font_flag[9] = "setfont";
     _Func temp_buf = {0};
+    FactoryCfg_t factory_cfg;
 
     W25Q256_Read(W25QXXFUNC, (uint8_t *)&temp_buf, sizeof(_Func));
 
@@ -565,9 +567,14 @@ void PowerOnFuncSet(void)
         func.ft_size = font_16;
         func.ft_type = font_ht;
         func.ft_light = 7;
+        func.ft_max_light = 7;
 
         W25Q256_WriteAutoErase(W25QXXFUNC, (uint8_t *)&func, sizeof(_Func));
     }
+
+    Load_Factory_Info(&factory_cfg);
+    light_max_level = factory_cfg.max_brightness;
+    func.ft_max_light = light_max_level;
 
     light_level = func.ft_light;
     key_light_count = light_level;

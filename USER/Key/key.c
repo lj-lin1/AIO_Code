@@ -1,12 +1,11 @@
 #include "key.h"
 #include "cmd.h"
+#include "config_info.h"
 #include "display.h"
 #include "freertos_os2.h"
 #include "gpio.h"
 #include "render.h"
 #include "w25qxx.h"
-
-static const uint8_t product_code[] = "程序编码：_9J6F1C6310_模组：_1-1038";
 
 static const uint8_t testDisBuf[][240] = {
     "重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重重",
@@ -42,6 +41,16 @@ uint8_t key_ctrl_flag = 0;   // 区分两种模式
 uint8_t key_test_count = 0;  // 测试计数
 uint8_t key_light_count = 1; // 亮度计数
 uint8_t loop_test_flag = 0;  // 循环测试标志
+
+typedef enum
+{
+    FACTORY_STATE_IDLE = 0,
+    FACTORY_STATE_COLOR,
+    FACTORY_STATE_AGING,
+} Factory_State_t;
+
+static Factory_State_t s_factory_state = FACTORY_STATE_IDLE;
+static volatile uint8_t s_factory_key_pending = 0;
 
 osThreadId_t Loop_Test_TaskHandle = NULL;
 const osThreadAttr_t Loop_Test_attr = {
@@ -93,6 +102,24 @@ void Loop_Test_Task(void *argument)
     }
 }
 
+static void Key_RenderProgramCode(void)
+{
+    FactoryCfg_t cfg;
+    Load_Factory_Info(&cfg);
+
+    char code[CONFIG_FACTORY_CODE_LEN + 1U] = {0};
+    memcpy(code, cfg.program_code, CONFIG_FACTORY_CODE_LEN);
+    RenderString(0, 0, (uint8_t *)code, CONFIG_FACTORY_CODE_LEN, white, font_16, font_fs, true, align_left);
+}
+
+static void Key_FactoryClearIdle(void)
+{
+    loop_test_flag = 0;
+    key_test_count = 0;
+    s_factory_state = FACTORY_STATE_IDLE;
+    Disp_Fill(black, 0);
+}
+
 void Key_TestHandler(void)
 {
     if (key_test_count == 1)
@@ -110,7 +137,7 @@ void Key_TestHandler(void)
     else if (key_test_count == 7)
         Disp_Fill(white, 0);
     else if (key_test_count == 8)
-        RenderString(0, 0, product_code, strlen((char *)product_code), green, font_20, font_ht, true, align_left);
+        Key_RenderProgramCode();
     else if (key_test_count == 9)
     {
         loop_test_flag = 1;
@@ -123,16 +150,53 @@ void Key_TestHandler(void)
     }
 }
 
+static void Key_FactoryExecuteKeyEvent(void)
+{
+    if (s_factory_state != FACTORY_STATE_IDLE)
+    {
+        Key_FactoryClearIdle();
+        return;
+    }
+
+    key_test_count++;
+    Key_TestHandler();
+}
+
+void FactoryTest_InjectKey(void)
+{
+    s_factory_key_pending = 1;
+}
+
+void FactoryTest_SetColor(uint8_t color)
+{
+    loop_test_flag = 0;
+    key_test_count = 0;
+    s_factory_state = FACTORY_STATE_COLOR;
+    Disp_Fill((DispColor_t)color, 0);
+}
+
+void FactoryTest_SetAging(void)
+{
+    key_test_count = 0;
+    s_factory_state = FACTORY_STATE_AGING;
+    loop_test_flag = 1;
+}
+
+void FactoryTest_Exit(void)
+{
+    Key_FactoryClearIdle();
+}
+
 void Key_LightHandler(void)
 {
-    if (key_light_count > 8)
+    if (key_light_count > light_max_level)
     {
         key_light_count = 1;
     }
 
     loop_test_flag = 0;
 
-    light_level = key_light_count;
+    light_level = (key_light_count > light_max_level) ? light_max_level : key_light_count;
     _Func func_buf = {0};
     W25Q256_Read(W25QXXFUNC, (uint8_t *)&func_buf, sizeof(_Func)); // 读取字体大小与类型
     func_buf.ft_light = light_level;
@@ -195,7 +259,12 @@ void Key_CtrlHandler(void)
             {
                 s_release_seen = 0;
 
-                if (key_ctrl_flag == 0)
+                if (s_factory_state != FACTORY_STATE_IDLE)
+                {
+                    Key_FactoryClearIdle();
+                    s_state = KEY_STATE_IDLE;
+                }
+                else if (key_ctrl_flag == 0)
                 {
                     key_test_count++;
                     s_state = KEY_STATE_TEST;
@@ -231,6 +300,11 @@ void Key_Task(void *argument)
     configASSERT(Loop_Test_TaskHandle != NULL);
     for (;;)
     {
+        if (s_factory_key_pending)
+        {
+            s_factory_key_pending = 0;
+            Key_FactoryExecuteKeyEvent();
+        }
         Key_CtrlHandler();
         osDelay(10);
     }

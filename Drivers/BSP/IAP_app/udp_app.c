@@ -1,151 +1,123 @@
 #include "udp_app.h"
 #include "RingBuffer.h"
 #include "cmsis_os2.h"
+#include "lwip/api.h"
 #include "lwip/ip_addr.h"
-#include "lwip/tcpip.h"
-#include "lwip/udp.h"
-#include <stdlib.h>
+#include "lwip/netbuf.h"
 #include <string.h>
 
 /* ================= 变量 ================= */
-osEventFlagsId_t iap_netEvent;
-osSemaphoreId_t udpRxSem;
 osMessageQueueId_t udpRxQueue;
 RingBuffer udpRecvBuf = {0};
 
-/* UDP PCB */
-static struct udp_pcb *g_udp_pcb = NULL;
-
-/* 发送上下文 */
-typedef struct
-{
-    ip_addr_t addr;
-    uint16_t port;
-    uint8_t *data;
-    uint16_t len;
-} udp_send_ctx_t;
-
-/* ================= 接收回调 ================= */
-static void udp_recv_cb(void *arg,
-                        struct udp_pcb *pcb,
-                        struct pbuf *p,
-                        const ip_addr_t *addr,
-                        u16_t port)
-{
-    if (!p)
-        return;
-
-    /* 写入环形缓冲区 */
-    for (struct pbuf *q = p; q; q = q->next)
-    {
-        RB_PutByte_Bulk(&udpRecvBuf,
-                        (uint8_t *)q->payload,
-                        q->len);
-    }
-
-    pbuf_free(p);
-
-    /* 通知上层 */
-    osEventFlagsSet(iap_netEvent, NET_EVT_UDP_RX);
-    udp_peer_t peer = {*addr, port};
-    osMessageQueuePut(udpRxQueue, &peer, 0, 0);
-}
+/* UDP netconn */
+static struct netconn *g_udp_conn = NULL;
 
 /* ================= 初始化 ================= */
 bool UDP_Init(void)
 {
-    g_udp_pcb = udp_new();
-    if (!g_udp_pcb)
+    if (g_udp_conn != NULL)
+    {
+        netconn_delete(g_udp_conn);
+        g_udp_conn = NULL;
+    }
+
+    g_udp_conn = netconn_new(NETCONN_UDP);
+    if (!g_udp_conn)
         return false;
 
-    if (udp_bind(g_udp_pcb, IP_ADDR_ANY, UDP_PORT) != ERR_OK)
+    if (netconn_bind(g_udp_conn, IP_ADDR_ANY, UDP_PORT) != ERR_OK)
     {
-        udp_remove(g_udp_pcb);
-        g_udp_pcb = NULL;
+        netconn_delete(g_udp_conn);
+        g_udp_conn = NULL;
         return false;
     }
 
-    udp_recv(g_udp_pcb, udp_recv_cb, NULL);
+    netconn_set_recvtimeout(g_udp_conn, 100);
 
     return true;
 }
 
-/* ================= 发送 ================= */
-static void udp_send_cb(void *arg)
+/* ================= 接收一包 ================= */
+bool UDP_Recv(udp_peer_t *peer, uint16_t *len)
 {
-    udp_send_ctx_t *ctx = (udp_send_ctx_t *)arg;
+    if (!g_udp_conn || !peer || !len)
+        return false;
 
-    if (!ctx || !g_udp_pcb)
+    struct netbuf *buf = NULL;
+    err_t err = netconn_recv(g_udp_conn, &buf);
+    if (err != ERR_OK || !buf)
     {
-        if (ctx)
-        {
-            free(ctx->data);
-            free(ctx);
-        }
+        if (buf)
+            netbuf_delete(buf);
+        return false;
     }
 
-    struct pbuf *p = pbuf_alloc(PBUF_TRANSPORT, ctx->len, PBUF_RAM);
-    if (!p)
+    if (buf->p == NULL)
     {
-        if (ctx)
-        {
-            free(ctx->data);
-            free(ctx);
-        }
+        netbuf_delete(buf);
+        return false;
     }
 
-    memcpy(p->payload, ctx->data, ctx->len);
+    uint16_t total_len = netbuf_len(buf);
+    if (total_len == 0U || total_len > UDP_RX_MAX_FRAME_LEN ||
+        RB_GetFreeSpace(&udpRecvBuf) < total_len)
+    {
+        // 超长或缓冲区不足：整包丢弃，避免写入半包导致后续错位
+        netbuf_delete(buf);
+        return false;
+    }
 
-    udp_sendto(g_udp_pcb, p, &ctx->addr, ctx->port);
+    ip_addr_copy(peer->addr, *netbuf_fromaddr(buf));
+    peer->port = netbuf_fromport(buf);
+    *len = total_len;
 
-    pbuf_free(p);
+    for (struct pbuf *p = buf->p; p != NULL; p = p->next)
+    {
+        RB_PutByte_Bulk(&udpRecvBuf, (uint8_t *)p->payload, p->len);
+    }
+
+    netbuf_delete(buf);
+    return true;
+}
+
+/* ================= 发送 ================= */
+static bool udp_send_to(const ip_addr_t *ip, uint16_t port,
+                        const uint8_t *buf, uint16_t len)
+{
+    if (!g_udp_conn || !ip || !buf || len == 0)
+        return false;
+
+    struct netbuf *nb = netbuf_new();
+    if (!nb)
+        return false;
+
+    void *payload = netbuf_alloc(nb, len);
+    if (!payload)
+    {
+        netbuf_delete(nb);
+        return false;
+    }
+
+    memcpy(payload, buf, len);
+
+    err_t err = netconn_sendto(g_udp_conn, nb, ip, port);
+    netbuf_delete(nb);
+
+    return (err == ERR_OK);
 }
 
 bool UDP_Send(const ip_addr_t *ip, uint16_t port,
               const uint8_t *buf, uint16_t len)
 {
-    if (!ip || !buf || len == 0 || !g_udp_pcb)
-        return false;
-
-    udp_send_ctx_t *ctx = malloc(sizeof(udp_send_ctx_t));
-    if (!ctx)
-        return false;
-
-    ctx->data = malloc(len);
-    if (!ctx->data)
-    {
-        free(ctx);
-        return false;
-    }
-
-    memcpy(ctx->data, buf, len);
-    ctx->len = len;
-
-    /* 直接拷贝 ip_addr_t */
-    ip_addr_copy(ctx->addr, *ip);
-
-    ctx->port = port;
-
-    if (tcpip_callback(udp_send_cb, ctx) != ERR_OK)
-    {
-        free(ctx->data);
-        free(ctx);
-        return false;
-    }
-
-    return true;
+    return udp_send_to(ip, port, buf, len);
 }
 
 bool UDP_SendBroadcast(uint16_t port,
                        const uint8_t *buf, uint16_t len)
 {
-    if (!g_udp_pcb)
-        return false;
-
-    ip_set_option(g_udp_pcb, SOF_BROADCAST);
-
     ip_addr_t broadcast_ip;
     ip_addr_set_ip4_u32(&broadcast_ip, PP_HTONL(0xFFFFFFFF));
 
-    return UDP_Send(&broadcast_ip, port, buf, len);
+    return udp_send_to(&broadcast_ip, port, buf, len);
 }

@@ -69,6 +69,7 @@ virtualFolder:
                 - path: Drivers/BSP/IAP_app/IAP/config_info.c
                 - path: Drivers/BSP/IAP_app/IAP/iap.c
                 - path: Drivers/BSP/IAP_app/IAP/iap_cmd.c
+                - path: Drivers/BSP/IAP_app/IAP/iap_test_cmd.c
               folders: []
         - name: HAL_Drivers
           files:

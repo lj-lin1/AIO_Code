@@ -17,6 +17,7 @@
 
 #include "cmd.h"
 #include "Motor.h"
+#include "config_info.h"
 #include "RS232.h"
 #include "RingBuffer.h"
 #include "cmsis_os2.h"
@@ -29,8 +30,7 @@
 #include "voice.h"
 #include "w25qxx.h"
 
-extern volatile uint8_t light_level;                 // 亮度等级
-const char product_info[] = {"程序编码:9J6F1C5112"}; // 产品信息
+extern volatile uint8_t light_level; // 亮度等级
 
 extern RingBuffer netRecvBuf; // 网络接收缓冲区
 
@@ -443,17 +443,28 @@ uint8_t getCmdNo(uint8_t cmdstr)
  */
 void cmd_getedition_ctrl(uint8_t *inbuf, uint16_t len)
 {
+    (void)inbuf;
+    (void)len;
+
+    FactoryCfg_t cfg;
+    Load_Factory_Info(&cfg);
+
+    static const char prefix[] = "程序编码:";
+    const uint32_t prefix_len = sizeof(prefix) - 1U;
+    const uint32_t info_len = prefix_len + CONFIG_FACTORY_CODE_LEN;
+
     uint8_t rebuff[128] = {0};
     rebuff[0] = 0xFF;
-    rebuff[1] = 6 + strlen(product_info);
+    rebuff[1] = (uint8_t)(6U + info_len);
     rebuff[2] = 0x04;
     rebuff[3] = 0x00;
-    memcpy(&rebuff[4], product_info, strlen(product_info));
-    rebuff[4 + strlen(product_info)] = xorCheck(rebuff, 4 + strlen(product_info));
-    rebuff[4 + strlen(product_info) + 1] = 0xFF;
+    memcpy(&rebuff[4], prefix, prefix_len);
+    memcpy(&rebuff[4 + prefix_len], cfg.program_code, CONFIG_FACTORY_CODE_LEN);
+    rebuff[4 + info_len] = xorCheck(rebuff, 4 + info_len);
+    rebuff[4 + info_len + 1] = 0xFF;
 
     // 网络发送
-    cmdnack(rebuff, 4 + strlen(product_info) + 2);
+    cmdnack(rebuff, 4 + info_len + 2);
 }
 
 /**
